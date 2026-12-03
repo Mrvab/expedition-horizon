@@ -1,0 +1,150 @@
+{
+  "fire_axe": {
+    "id": "fire_axe",
+    "kind": "melee",
+    "verts": 542,
+    "blender_dims": [
+      0.05,
+      0.333,
+      0.8
+    ],
+    "muzzle_offset_godot": [
+      -0.0,
+      0.5773,
+      -0.1622
+    ],
+    "rear_sight_godot": null,
+    "front_sight_godot": null,
+    "glb_bytes": 2479700
+  },
+  "pistol_m1911": {
+    "id": "pistol_m1911",
+    "kind": "gun",
+    "verts": 7367,
+    "blender_dims": [
+      0.038,
+      0.24,
+      0.121
+    ],
+    "muzzle_offset_godot": [
+      -0.0,
+      0.0601,
+      -0.1936
+    ],
+    "rear_sight_godot": [
+      0.0005,
+      0.0786,
+      -0.0216
+    ],
+    "front_sight_godot": [
+      -0.0002,
+      0.0772,
+      -0.1752
+    ],
+    "glb_bytes": 203928
+  },
+  "rifle_ak74": {
+    "id": "rifle_ak74",
+    "kind": "gun",
+    "verts": 16114,
+    "blender_dims": [
+      0.051,
+      0.9,
+      0.31
+    ],
+    "muzzle_offset_godot": [
+      0.0,
+      0.096,
+      -0.6301
+    ],
+    "rear_sight_godot": [
+      0.0005,
+      0.1585,
+      -0.2302
+    ],
+    "front_sight_godot": [
+      0.0,
+      0.1569,
+      -0.5437
+    ],
+    "glb_bytes": 437216
+  },
+  "shotgun_spas12": {
+    "id": "shotgun_spas12",
+    "kind": "gun",
+    "verts": 6396,
+    "blender_dims": [
+      0.059,
+      0.96,
+      0.178
+    ],
+    "muzzle_offset_godot": [
+      -0.0,
+      0.0644,
+      -0.6712
+    ],
+    "rear_sight_godot": [
+      -0.0,
+      0.1146,
+      -0.2335
+    ],
+    "front_sight_godot": [
+      -0.0,
+      0.1076,
+      -0.5476
+    ],
+    "glb_bytes": 191652
+  },
+  "sniper_l118a1": {
+    "id": "sniper_l118a1",
+    "kind": "gun",
+    "verts": 18379,
+    "blender_dims": [
+      0.073,
+      1.16,
+      0.228
+    ],
+    "muzzle_offset_godot": [
+      -0.0,
+      0.073,
+      -0.8647
+    ],
+    "rear_sight_godot": [
+      0.0,
+      0.1638,
+      -0.1631
+    ],
+    "front_sight_godot": [
+      -0.0001,
+      0.0888,
+      -0.8425
+    ],
+    "glb_bytes": 652348
+  },
+  "explosive_rpg7": {
+    "id": "explosive_rpg7",
+    "kind": "gun",
+    "verts": 5008,
+    "blender_dims": [
+      0.123,
+      1.28,
+      0.258
+    ],
+    "muzzle_offset_godot": [
+      -0.0,
+      0.0808,
+      -0.6827
+    ],
+    "rear_sight_godot": [
+      -0.0171,
+      0.1853,
+      -0.0096
+    ],
+    "front_sight_godot": [
+      -0.0,
+      0.1233,
+      -0.5021
+    ],
+    "glb_bytes": 149460
+  }
+}

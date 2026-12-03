@@ -1,0 +1,33 @@
+# Godot 4.x local import/editor cache (auto-generated on first open or via --import)
+.godot/
+*.translation
+
+# Local engine & Blender tool binaries (not distributed in git; >100 MB)
+/godot
+/godot.*
+/Godot*
+*.exe
+*.app/
+/blender-*/
+/blender/
+
+# Secrets & local API tokens
+sketchfabkey
+.env
+.env.*
+*.pem
+*.key
+
+# Local scratch experiments & raw downloads
+scratch/
+
+# Editor / IDE / OS / Python cache files
+.vscode/
+__pycache__/
+*.py[cod]
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*~

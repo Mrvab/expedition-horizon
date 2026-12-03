@@ -1,0 +1,233 @@
+{
+  "firebird_trans_am_71": {
+    "id": "firebird_trans_am_71",
+    "display_name": "1971 Pontiac Firebird Trans Am 455",
+    "body_glb": "res://assets/models/vehicles/firebird_trans_am_71/body.glb",
+    "full_size_godot": [
+      2.0877,
+      1.3291,
+      4.8904
+    ],
+    "full_min_godot": [
+      -1.04219,
+      -0.0,
+      -2.39946
+    ],
+    "full_max_godot": [
+      1.04548,
+      1.3291,
+      2.49095
+    ],
+    "body_min_godot": [
+      -1.0422,
+      0.1255,
+      -2.3995
+    ],
+    "body_max_godot": [
+      1.0455,
+      1.3291,
+      2.491
+    ],
+    "wheels": {
+      "FL": {
+        "center_godot": [
+          -0.85566,
+          0.3251,
+          -1.49828
+        ],
+        "radius": 0.3221,
+        "width": 0.2912,
+        "tire_min_y_godot": 0.00296,
+        "glb": "res://assets/models/vehicles/firebird_trans_am_71/wheel_fl.glb"
+      },
+      "FR": {
+        "center_godot": [
+          0.85657,
+          0.32214,
+          -1.49828
+        ],
+        "radius": 0.3221,
+        "width": 0.2912,
+        "tire_min_y_godot": 0.0,
+        "glb": "res://assets/models/vehicles/firebird_trans_am_71/wheel_fr.glb"
+      },
+      "RL": {
+        "center_godot": [
+          -0.85566,
+          0.3251,
+          1.24237
+        ],
+        "radius": 0.3221,
+        "width": 0.2912,
+        "tire_min_y_godot": 0.00296,
+        "glb": "res://assets/models/vehicles/firebird_trans_am_71/wheel_rl.glb"
+      },
+      "RR": {
+        "center_godot": [
+          0.85657,
+          0.32214,
+          1.24237
+        ],
+        "radius": 0.3221,
+        "width": 0.2912,
+        "tire_min_y_godot": -0.0,
+        "glb": "res://assets/models/vehicles/firebird_trans_am_71/wheel_rr.glb"
+      }
+    },
+    "z_ground_shift_applied_m": -0.00238
+  },
+  "dodge_charger_69": {
+    "id": "dodge_charger_69",
+    "display_name": "1969 Dodge Charger R/T",
+    "body_glb": "res://assets/models/vehicles/dodge_charger_69/body.glb",
+    "full_size_godot": [
+      1.9639,
+      1.3995,
+      5.2354
+    ],
+    "full_min_godot": [
+      -0.98196,
+      0.0,
+      -2.61772
+    ],
+    "full_max_godot": [
+      0.98196,
+      1.39946,
+      2.61772
+    ],
+    "body_min_godot": [
+      -0.982,
+      0.1968,
+      -2.6177
+    ],
+    "body_max_godot": [
+      0.982,
+      1.3995,
+      2.6177
+    ],
+    "wheels": {
+      "FL": {
+        "center_godot": [
+          -0.77846,
+          0.31633,
+          -1.63342
+        ],
+        "radius": 0.3163,
+        "width": 0.2664,
+        "tire_min_y_godot": 0.0,
+        "glb": "res://assets/models/vehicles/dodge_charger_69/wheel_fl.glb"
+      },
+      "FR": {
+        "center_godot": [
+          0.778,
+          0.31633,
+          -1.63342
+        ],
+        "radius": 0.3163,
+        "width": 0.2664,
+        "tire_min_y_godot": 0.0,
+        "glb": "res://assets/models/vehicles/dodge_charger_69/wheel_fr.glb"
+      },
+      "RL": {
+        "center_godot": [
+          -0.77846,
+          0.31633,
+          1.3005
+        ],
+        "radius": 0.3163,
+        "width": 0.2664,
+        "tire_min_y_godot": 0.0,
+        "glb": "res://assets/models/vehicles/dodge_charger_69/wheel_rl.glb"
+      },
+      "RR": {
+        "center_godot": [
+          0.778,
+          0.31633,
+          1.3005
+        ],
+        "radius": 0.3163,
+        "width": 0.2664,
+        "tire_min_y_godot": 0.0,
+        "glb": "res://assets/models/vehicles/dodge_charger_69/wheel_rr.glb"
+      }
+    },
+    "z_ground_shift_applied_m": -0.0
+  },
+  "shelby_gt500_67": {
+    "id": "shelby_gt500_67",
+    "display_name": "1967 Shelby GT500",
+    "body_glb": "res://assets/models/vehicles/shelby_gt500_67/body.glb",
+    "full_size_godot": [
+      1.7936,
+      1.3574,
+      4.8189
+    ],
+    "full_min_godot": [
+      -0.8968,
+      -0.0,
+      -2.4103
+    ],
+    "full_max_godot": [
+      0.8968,
+      1.35743,
+      2.4086
+    ],
+    "body_min_godot": [
+      -0.8968,
+      0.1859,
+      -2.4103
+    ],
+    "body_max_godot": [
+      0.8968,
+      1.3574,
+      2.4086
+    ],
+    "wheels": {
+      "FL": {
+        "center_godot": [
+          -0.75605,
+          0.2978,
+          -1.39013
+        ],
+        "radius": 0.2986,
+        "width": 0.2285,
+        "tire_min_y_godot": -0.0,
+        "glb": "res://assets/models/vehicles/shelby_gt500_67/wheel_fl.glb"
+      },
+      "FR": {
+        "center_godot": [
+          0.75605,
+          0.2978,
+          -1.39013
+        ],
+        "radius": 0.2986,
+        "width": 0.2285,
+        "tire_min_y_godot": -0.0,
+        "glb": "res://assets/models/vehicles/shelby_gt500_67/wheel_fr.glb"
+      },
+      "RL": {
+        "center_godot": [
+          -0.75605,
+          0.2978,
+          1.35269
+        ],
+        "radius": 0.2986,
+        "width": 0.2285,
+        "tire_min_y_godot": -0.0,
+        "glb": "res://assets/models/vehicles/shelby_gt500_67/wheel_rl.glb"
+      },
+      "RR": {
+        "center_godot": [
+          0.75605,
+          0.2978,
+          1.35269
+        ],
+        "radius": 0.2986,
+        "width": 0.2285,
+        "tire_min_y_godot": -0.0,
+        "glb": "res://assets/models/vehicles/shelby_gt500_67/wheel_rr.glb"
+      }
+    },
+    "z_ground_shift_applied_m": 0.00453
+  }
+}

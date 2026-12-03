@@ -1,0 +1,173 @@
+# Expedition Horizon
+
+> **Status: Sandbox Stage (Open Source — Active Development)**
+> Expedition Horizon is currently in its **sandbox stage**, with new world systems, gameplay mechanics, and polish updates coming soon! Anyone on **Windows, macOS, or Linux** can clone, run, explore, and contribute.
+
+An atmospheric, open-world planetary driving, third-person exploration, and zombie survival sandbox built with **Godot 4.7 (Forward+)** and pure **GDScript**.
+
+Drive classic V8 muscle cars across a seamless 3,000-meter spherical planet spanning tropical coastlines, amber canyon foothills, alpine mountains, and glacial ice expanses—then hop out on foot with parkour movement and a 6-weapon arsenal to fight off roaming infected hordes.
+
+---
+
+## 📸 Screenshots
+
+| Muscle Car Exploration | Sunset Drift |
+| :---: | :---: |
+| ![1971 Pontiac Firebird Trans Am 455 in Emerald Rainforest](screenshots/gameplay_firebird_driving.png) | ![1969 Dodge Charger R/T drifting at sunset](screenshots/gameplay_charger_sunset.png) |
+
+| On-Foot & Seamless Vehicle Entry | Topographic Survey Radar (`M`) |
+| :---: | :---: |
+| ![On-foot exploration beside muscle car](screenshots/gameplay_on_foot_exploration.png) | ![Planetary Topographic Survey Radar](screenshots/gameplay_survey_map.png) |
+
+| Weapon Aiming (`AK-74`) | Explosive Combat (`RPG-7`) & Zombies |
+| :---: | :---: |
+| ![AK-74 aiming down sights](screenshots/gameplay_combat_ak74.png) | ![RPG-7 explosive combat against zombies](screenshots/gameplay_combat_rpg.png) |
+
+---
+
+## 🚀 Quick Start (Windows, macOS & Linux)
+
+This repository is pure GDScript + cross-platform `.glb` / `.ogg` / `.gdshader` assets with **zero platform-specific engine binaries or hardcoded OS paths**.
+
+### Prerequisites
+- **[Git](https://git-scm.com/)**
+- **[Godot Engine 4.7 (Standard / GDScript edition)](https://godotengine.org/download)** — compatible with Windows, macOS, and Linux (Forward+ renderer).
+
+### 1. Clone the Repository
+```bash
+git clone https://github.com/Mrvab/expedition-horizon.git
+cd expedition-horizon
+```
+
+### 2. Run the Game
+
+#### Linux / macOS
+```bash
+./run_game.sh
+```
+*(The launcher finds `godot4`/`godot` on your `PATH`, `/Applications/Godot.app` on macOS, or `$GODOT_BIN`, automatically imports assets on first launch, and starts the game.)*
+
+#### Windows
+Double-click **`run_game.bat`** in File Explorer, or run from Command Prompt / PowerShell:
+```bat
+run_game.bat
+```
+*(You can also install Godot via `winget install GodotEngine.GodotEngine`, place `godot.exe` in the repo root, or set `GODOT_BIN`.)*
+
+#### Or via Godot Editor (Any OS)
+1. Open **Godot 4.7** and click **Import**.
+2. Select `project.godot` inside the cloned folder.
+3. Let Godot finish the initial asset import (`.godot/`), then press **`F5`** to play!
+
+---
+
+## 🌟 Sandbox Features
+
+### 1. Continuous 3,000m Spherical Cube-Sphere World
+- **Seamless Cube-Sphere Planet (`R = 3000m`, `WATER_LEVEL = 14m`)**: 1,536 streamed sectors (`16x16` chunks per cube face) with background async chunk & vegetation loading (`WorldStreamer`).
+- **4 Blended Biomes**:
+  - **Emerald Rainforest**: Tropical beaches, swaying palms, giant buttress trees, mushrooms, and winding rivers.
+  - **Amber Ridge Foothills**: Terraced sandstone plateaus, desert cacti, succulents, and dry scrub.
+  - **Mount Boreas High Pass**: Ridged alpine massifs, pine ridges, and mountain crags.
+  - **Permafrost Glacial Expanse**: Frozen ice fields, crystal prisms, and glacial spires.
+- **16 Canonical Planetary Landmarks**: Including *Boreas Firewatch Lookout*, *Deep-Range Radar Observatory*, *Overgrown Step Pyramid Ruins*, *Crashed Bush Plane*, *Ancient Sandstone Arch*, *Hidden Pine Ridge Cabin*, *Alpine Summit Lodge*, *Exodus Ark Launch Cradle*, and more.
+- **Planetary Topographic Survey Radar (`M`)**: Cached spherical elevation map displaying coastlines, river channels, biome terrain colors, elevation contours, GPS coordinates, and landmark discovery markers.
+
+### 2. Three Curated V8 Muscle Cars
+Cycle anytime with **`V`** and enter/exit with **`E`**:
+1. **1971 Pontiac Firebird Trans Am 455** (`205 km/h` top speed)
+2. **1969 Dodge Charger R/T** (`212 km/h` top speed)
+3. **1967 Shelby GT500** (`218 km/h` top speed)
+
+- **Vehicle Physics (`VehicleController`)**: Rate-limited Ackermann steering (`VehicleInput`), dynamic weight transfer, anti-roll bars, aerodynamic downforce/drag, multi-surface traction modulation, nitro boost (`Shift`), handbrake drifting (`Space`), and live telemetry diagnostics (`F3` / `` ` ``).
+
+### 3. On-Foot Parkour, 6-Weapon Arsenal & Zombie Encounters
+- **Third-Person Mechanic Character (`PlayerCharacter`)**: Seamless enter/exit (`E`), walking/running, variable-height & running jumps (`Space`), ground and air dashes (`Q`), slope-boosted slides & crouch (`Ctrl`), and water wading.
+- **6-Weapon Combat System (`WeaponCatalog`, `WeaponFX`, `WeaponPoseModifier`)**:
+  - `[1]` **Fire Axe** (melee cleave)
+  - `[2]` **M1911 Pistol**
+  - `[3]` **AK-74 Assault Rifle** (full-auto hitscan)
+  - `[4]` **SPAS-12 Shotgun** (8-pellet spread)
+  - `[5]` **L118A1 Sniper Rifle** (high-zoom circular scope overlay & one-shot lethal)
+  - `[6]` **RPG-7 Rocket Launcher** (flying rocket + custom explosion fireball, shockwave ring, smoke puff & ground crack shaders)
+  - `[0]` / `[X]` **Unarmed** (shove)
+- **3 Streaming Zombie Archetypes (`ZombieManager`, `ZombieCharacter`)**:
+  - **Infected Walker**, **Cyber Stalker (Runner)**, and **Hazmat Brute** with Mixamo animations, patrol/chase/attack AI, high-speed vehicle ramming, and player dash/combat knockdowns.
+
+### 4. Dynamic Atmosphere, Cameras & Multi-Channel Audio
+- **24-Hour Day/Night Cycle (`T`)**: Rayleigh/Mie planetary sky shader, sun/moon shadows, twinkling starfield, Milky Way, and 330 GPU-instanced low-poly clouds.
+- **5 Dynamic Weather Presets (`Y`)**: *Clear & Sunny*, *Tropical Rainstorm* (with storm lightning & wet terrain), *Alpine Blizzard*, *Valley Inversion Fog*, and *Aurora Borealis*.
+- **Multi-Mode Cameras (`C` / `P`)**: Dynamic Chase Camera (with RMB 360° orbit), Hood Camera, Cockpit Camera, and Scenic Drone Photo Mode (`P`).
+- **Audio Engine & In-Car Radio (`N`)**: 7-band per-car V8 RPM engine crossfader, turbo/brake/tire/surface audio, per-shot pitch-randomized weapon banks, spatial zombie & footstep audio, and 3 procedural radio stations (*Horizon Chillout*, *Synthwave Ridge*, *Ambient Wilderness*).
+
+---
+
+## 🎮 Controls Reference
+
+| Action | On Foot | In Vehicle |
+| :--- | :--- | :--- |
+| **Move / Drive & Steer** | `W` `A` `S` `D` or `Arrow Keys` | `W` `A` `S` `D` or `Arrow Keys` |
+| **Enter / Exit Vehicle** | `E` (when near car) | `E` |
+| **Switch Muscle Car** | `V` | `V` |
+| **Jump / Handbrake** | `Spacebar` | `Spacebar` |
+| **Sprint / Nitro Boost** | `Left Shift` | `Left Shift` |
+| **Ground / Air Dash** | `Q` | — |
+| **Slide / Crouch** | `Ctrl` | — |
+| **Attack / Shoot** | `Left Click` or `F` | — |
+| **Aim / Scope / Orbit Camera** | `Right Click` (Hold) or `Z` (Toggle) | `Right Click + Drag` (360° Orbit) |
+| **Select Weapon** | `1`–`6` / `Mouse Wheel` (`0` or `X` Unarmed) | — |
+| **Reload / Reset Vehicle** | `R` (Reload) | `R` (Recover Vehicle) |
+| **Headlights** | — | `H` |
+| **Camera View** | `C` | `C` (Chase / Hood / Cockpit) |
+| **Drone Photo Mode** | `P` (`WASD`, `E`/`Q`, `Shift`, `Esc`) | `P` |
+| **Topographic Survey Map** | `M` (`Esc` to close) | `M` (`Esc` to close) |
+| **Radio / Weather / Time** | `N` / `Y` / `T` | `N` / `Y` / `T` |
+| **Telemetry Overlay** | `F3` or `` ` `` | `F3` or `` ` `` |
+
+*(Gamepad triggers/sticks/buttons are also mapped in `project.godot` for driving and vehicle actions.)*
+
+---
+
+## 🧪 Running Automated Verification Suites
+
+You can verify physics, world streaming, character locomotion, weapons, zombies, audio, and shaders headlessly on any OS with Godot 4.7:
+
+```bash
+# Ensure assets are imported once first if .godot/ does not exist yet
+godot --headless --path . --import
+
+# Run verification suites
+godot --headless --path . -s res://scripts/test_muscle_cars.gd
+godot --headless --path . -s res://scripts/test_driving_physics.gd
+godot --headless --path . -s res://scripts/test_playable_character.gd
+godot --headless --path . -s res://scripts/test_weapons_combat.gd
+godot --headless --path . -s res://scripts/test_zombies.gd
+godot --headless --path . -s res://scripts/test_audio_and_vfx_shaders.gd
+godot --headless --path . -s res://scripts/test_world_topography_and_biomes.gd
+godot --headless --path . -s res://scripts/test_sky_day_night_visuals.gd
+```
+
+---
+
+## 🗺️ Roadmap (Sandbox Stage -> Upcoming Updates)
+
+Expedition Horizon is actively evolving from its current open-source **sandbox foundation**. Planned upcoming updates include:
+- Additional vehicles, world regions, and interactive landmarks
+- Deeper mission/objective loops & world interactions
+- Combat balance, enemy variety, and performance optimizations
+- Pre-packaged cross-platform release builds alongside source cloning
+
+Contributions, bug reports, and ideas are welcome via GitHub Issues & Pull Requests!
+
+---
+
+## 📜 License & Asset Attributions
+
+- **Source Code & Project Scripts**: Licensed under the **[MIT License](LICENSE)**.
+- **3D Models, Audio & Third-Party Shaders**: Distributed under their respective Creative Commons / MIT licenses (`CC0`, `CC-BY 3.0/4.0`, `MIT`). Full attributions are documented in:
+  - [`assets/audio/CREDITS.md`](assets/audio/CREDITS.md)
+  - [`assets/shaders/CREDITS.md`](assets/shaders/CREDITS.md)
+  - [`assets/models/player/ATTRIBUTION.md`](assets/models/player/ATTRIBUTION.md)
+  - [`assets/models/weapons/ATTRIBUTION.md`](assets/models/weapons/ATTRIBUTION.md)
+  - [`assets/models/zombies/ATTRIBUTION.md`](assets/models/zombies/ATTRIBUTION.md)
+  - [`SKETCHFAB_ASSETS_REPORT.md`](SKETCHFAB_ASSETS_REPORT.md)

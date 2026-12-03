@@ -1,0 +1,848 @@
+class_name GameHUD
+extends CanvasLayer
+
+## GameHUD
+## Clean Open-World Driving & Exploration HUD Overlay:
+## - Top Compass & Heading Nav
+## - Biome Arrival Notification Banner
+## - Environment & Status Panel (Time, Altitude, Weather, Surface)
+## - Vehicle Cluster: Vehicle Name, Speedometer, Gear/State, RPM Bar, Drift Status
+## - Controls Hint & Interaction Prompt
+## - Photo Mode Indicator & Radio Banner
+
+const WeaponCatalogClass = preload("res://scripts/weapons/weapon_catalog.gd")
+
+@export var vehicle: Node3D
+@export var day_night: Node3D
+
+# Root
+var root_control: Control
+
+# 1. Compass
+var compass_panel: PanelContainer
+var compass_label: Label
+
+# 2. Biome Arrival Banner
+var biome_banner: PanelContainer
+var biome_label: Label
+var biome_sub_label: Label
+var biome_timer: float = 0.0
+
+# 3. Environment & Status Panel (Time, Alt, Weather, Surface)
+var env_status_panel: PanelContainer
+var time_label: Label
+var altitude_label: Label
+var weather_label: Label
+var track_surface_label: Label
+
+# 4. Bottom Right Driving Cluster (Speed, RPM, Gear)
+var speed_cluster: PanelContainer
+var vehicle_name_label: Label
+var speed_label: Label
+var gear_label: Label
+var rpm_bar: ProgressBar
+var health_bar: ProgressBar
+var health_label: Label
+var drift_label: Label
+var hurt_overlay: ColorRect
+var hurt_flash_alpha: float = 0.0
+var zombie_defeated_count: int = 0
+
+# 5. Bottom Left Controls, Interaction Prompt, Radio & Photo Mode
+var controls_panel: PanelContainer
+var photo_indicator: PanelContainer
+var interaction_prompt_panel: PanelContainer
+var interaction_prompt_label: Label
+var radio_banner: PanelContainer
+var radio_banner_label: Label
+var radio_banner_timer: float = 0.0
+
+# 6. Combat Weapon Hotbar, Crosshair & Sniper Scope Overlay
+var weapon_hotbar_panel: PanelContainer
+var weapon_status_label: Label
+var weapon_slot_panels: Dictionary = {}
+var weapon_slot_labels: Dictionary = {}
+var reticle_overlay: Control
+var _is_on_foot_hud: bool = false
+var _is_photo_hud: bool = false
+var _is_sniper_scoped: bool = false
+var _equipped_weapon_id: int = WeaponCatalogClass.WeaponId.UNARMED
+var _hitmarker_timer: float = 0.0
+var _hitmarker_kill: bool = false
+var _crosshair_spread: float = 0.0
+
+class ReticleOverlay:
+	extends Control
+	var show_crosshair: bool = false
+	var show_scope: bool = false
+	var is_melee: bool = false
+	var spread_px: float = 6.0
+	var hit_alpha: float = 0.0
+	var hit_is_kill: bool = false
+	var accent_color: Color = Color(0.95, 0.98, 1.0, 0.9)
+
+	func _draw() -> void:
+		var sz: Vector2 = size
+		var c: Vector2 = sz * 0.5
+		if show_scope:
+			var r: float = minf(sz.x, sz.y) * 0.39
+			# Non-overlapping dark perimeter mask around circular sniper scope (zero alpha seam)
+			var mask_col := Color(0.015, 0.02, 0.035, 0.96)
+			draw_rect(Rect2(0, 0, sz.x, c.y - r), mask_col)
+			draw_rect(Rect2(0, c.y + r, sz.x, sz.y - (c.y + r)), mask_col)
+			draw_rect(Rect2(0, c.y - r, c.x - r, r * 2.0), mask_col)
+			draw_rect(Rect2(c.x + r, c.y - r, sz.x - (c.x + r), r * 2.0), mask_col)
+			var sq_corners := [
+				c + Vector2(r, r),
+				c + Vector2(-r, r),
+				c + Vector2(-r, -r),
+				c + Vector2(r, -r)
+			]
+			for i in range(64):
+				var a0: float = (float(i) / 64.0) * TAU
+				var a1: float = (float(i + 1) / 64.0) * TAU
+				var d0 := Vector2(cos(a0), sin(a0))
+				var d1 := Vector2(cos(a1), sin(a1))
+				var p0 := c + d0 * r
+				var p1 := c + d1 * r
+				var b0 := c + d0 * (r / maxf(maxf(absf(d0.x), absf(d0.y)), 0.0001))
+				var b1 := c + d1 * (r / maxf(maxf(absf(d1.x), absf(d1.y)), 0.0001))
+				var q_idx0 := int(floor(a0 / (PI * 0.5))) % 4
+				var q_idx1 := int(floor(a1 / (PI * 0.5))) % 4
+				if q_idx0 != q_idx1 and i < 63:
+					var corner: Vector2 = sq_corners[q_idx0]
+					draw_colored_polygon(PackedVector2Array([p0, b0, corner, b1, p1]), mask_col)
+				elif i == 63:
+					draw_colored_polygon(PackedVector2Array([p0, b0, sq_corners[3], b1, p1]), mask_col)
+				else:
+					draw_colored_polygon(PackedVector2Array([p0, b0, b1, p1]), mask_col)
+			draw_arc(c, r, 0.0, TAU, 72, Color(0.15, 0.22, 0.28, 0.95), 4.0, true)
+			draw_line(Vector2(c.x - r, c.y), Vector2(c.x + r, c.y), Color(0.08, 0.10, 0.12, 0.9), 1.5)
+			draw_line(Vector2(c.x, c.y - r), Vector2(c.x, c.y + r), Color(0.08, 0.10, 0.12, 0.9), 1.5)
+			for k in range(1, 5):
+				var off: float = float(k) * (r * 0.18)
+				draw_line(Vector2(c.x - off, c.y - 5), Vector2(c.x - off, c.y + 5), Color(0.1, 0.1, 0.1, 0.9), 1.5)
+				draw_line(Vector2(c.x + off, c.y - 5), Vector2(c.x + off, c.y + 5), Color(0.1, 0.1, 0.1, 0.9), 1.5)
+				draw_line(Vector2(c.x - 5, c.y + off), Vector2(c.x + 5, c.y + off), Color(0.1, 0.1, 0.1, 0.9), 1.5)
+			draw_circle(c, 3.0, Color(0.35, 1.0, 0.65, 0.95))
+		elif show_crosshair:
+			var col := accent_color
+			if is_melee:
+				draw_arc(c, 11.0, -PI * 0.35, PI * 0.35, 14, col, 2.0, true)
+				draw_arc(c, 11.0, PI * 0.65, PI * 1.35, 14, col, 2.0, true)
+				draw_circle(c, 2.2, col)
+			else:
+				var gap: float = clampf(spread_px, 5.0, 26.0)
+				var tick: float = 8.0
+				draw_line(Vector2(c.x - gap - tick, c.y), Vector2(c.x - gap, c.y), col, 2.0)
+				draw_line(Vector2(c.x + gap, c.y), Vector2(c.x + gap + tick, c.y), col, 2.0)
+				draw_line(Vector2(c.x, c.y - gap - tick), Vector2(c.x, c.y - gap), col, 2.0)
+				draw_line(Vector2(c.x, c.y + gap), Vector2(c.x, c.y + gap + tick), col, 2.0)
+				draw_circle(c, 2.0, col)
+
+		if hit_alpha > 0.01:
+			var h_col := Color(1.0, 0.28, 0.22, hit_alpha) if hit_is_kill else Color(1.0, 0.96, 0.85, hit_alpha)
+			var w: float = 3.0 if hit_is_kill else 2.2
+			var d0: float = 6.0
+			var d1: float = 15.0 if hit_is_kill else 12.0
+			draw_line(c + Vector2(-d1, -d1), c + Vector2(-d0, -d0), h_col, w)
+			draw_line(c + Vector2(d1, -d1), c + Vector2(d0, -d0), h_col, w)
+			draw_line(c + Vector2(-d1, d1), c + Vector2(-d0, d0), h_col, w)
+			draw_line(c + Vector2(d1, d1), c + Vector2(d0, d0), h_col, w)
+
+signal vehicle_switch_requested
+signal time_advance_requested
+signal radio_toggle_requested
+
+func _ready() -> void:
+	_create_ui_elements()
+
+func _create_ui_elements() -> void:
+	root_control = Control.new()
+	root_control.name = "HUD_Root"
+	root_control.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root_control.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(root_control)
+
+	_create_compass_bar()
+	_create_biome_banner()
+	_create_environment_status_panel()
+	_create_driving_cluster()
+	_create_controls_panel()
+	_create_weapon_hotbar()
+	_create_interaction_prompt()
+	_create_radio_banner()
+	_create_photo_mode_indicator()
+
+	reticle_overlay = ReticleOverlay.new()
+	reticle_overlay.name = "ReticleOverlay"
+	reticle_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	reticle_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root_control.add_child(reticle_overlay)
+
+	hurt_overlay = ColorRect.new()
+	hurt_overlay.name = "HurtOverlay"
+	hurt_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hurt_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hurt_overlay.color = Color(0.85, 0.08, 0.08, 0.0)
+	root_control.add_child(hurt_overlay)
+
+# ==============================================================================
+# UI COMPONENT CREATION
+# ==============================================================================
+
+func _create_compass_bar() -> void:
+	compass_panel = PanelContainer.new()
+	compass_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	compass_panel.offset_left = -160
+	compass_panel.offset_right = 160
+	compass_panel.offset_top = 14
+	compass_panel.offset_bottom = 50
+	_apply_glass_style(compass_panel, Color(0.04, 0.08, 0.14, 0.82), Color(0.2, 0.7, 1.0, 0.35))
+	root_control.add_child(compass_panel)
+
+	compass_label = Label.new()
+	compass_label.text = "N  ·  000°"
+	compass_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	compass_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	compass_label.add_theme_font_size_override("font_size", 15)
+	compass_label.add_theme_color_override("font_color", Color(0.9, 0.96, 1.0))
+	compass_panel.add_child(compass_label)
+
+func _create_biome_banner() -> void:
+	biome_banner = PanelContainer.new()
+	biome_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	biome_banner.offset_left = -240
+	biome_banner.offset_right = 240
+	biome_banner.offset_top = 60
+	biome_banner.offset_bottom = 126
+	_apply_glass_style(biome_banner, Color(0.05, 0.10, 0.16, 0.88), Color(0.2, 0.8, 0.9, 0.4))
+	biome_banner.modulate.a = 0.0
+	root_control.add_child(biome_banner)
+
+	var vb: VBoxContainer = VBoxContainer.new()
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	biome_banner.add_child(vb)
+
+	var sub_header: Label = Label.new()
+	sub_header.text = "REGION"
+	sub_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub_header.add_theme_font_size_override("font_size", 10)
+	sub_header.add_theme_color_override("font_color", Color(0.3, 0.85, 1.0, 0.85))
+	vb.add_child(sub_header)
+
+	biome_label = Label.new()
+	biome_label.text = "EMERALD BASIN"
+	biome_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	biome_label.add_theme_font_size_override("font_size", 20)
+	biome_label.add_theme_color_override("font_color", Color.WHITE)
+	vb.add_child(biome_label)
+
+	biome_sub_label = Label.new()
+	biome_sub_label.text = "Dense vegetation · Mountain foothills"
+	biome_sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	biome_sub_label.add_theme_font_size_override("font_size", 11)
+	biome_sub_label.add_theme_color_override("font_color", Color(0.75, 0.85, 0.95, 0.75))
+	vb.add_child(biome_sub_label)
+
+func _create_environment_status_panel() -> void:
+	env_status_panel = PanelContainer.new()
+	env_status_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	env_status_panel.offset_left = 18
+	env_status_panel.offset_right = 260
+	env_status_panel.offset_top = 14
+	env_status_panel.offset_bottom = 94
+	_apply_glass_style(env_status_panel, Color(0.04, 0.06, 0.10, 0.78))
+	root_control.add_child(env_status_panel)
+
+	var vb: VBoxContainer = VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 2)
+	env_status_panel.add_child(vb)
+
+	time_label = Label.new()
+	time_label.text = "☀️ 09:30 AM"
+	time_label.add_theme_font_size_override("font_size", 12)
+	time_label.add_theme_color_override("font_color", Color(1.0, 0.9, 0.6))
+	vb.add_child(time_label)
+
+	altitude_label = Label.new()
+	altitude_label.text = "⛰️ ALT: 45 m"
+	altitude_label.add_theme_font_size_override("font_size", 11)
+	altitude_label.add_theme_color_override("font_color", Color(0.7, 0.85, 1.0))
+	vb.add_child(altitude_label)
+
+	weather_label = Label.new()
+	weather_label.text = "⛅ CLEAR & SUNNY [Y]"
+	weather_label.add_theme_font_size_override("font_size", 10)
+	weather_label.add_theme_color_override("font_color", Color(0.4, 0.9, 0.7))
+	vb.add_child(weather_label)
+
+	track_surface_label = Label.new()
+	track_surface_label.text = "• Rolling Planetary Terrain"
+	track_surface_label.add_theme_font_size_override("font_size", 10)
+	track_surface_label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.85))
+	vb.add_child(track_surface_label)
+
+func _create_driving_cluster() -> void:
+	speed_cluster = PanelContainer.new()
+	speed_cluster.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	speed_cluster.offset_left = -315
+	speed_cluster.offset_right = -18
+	speed_cluster.offset_top = -172
+	speed_cluster.offset_bottom = -18
+	_apply_glass_style(speed_cluster, Color(0.04, 0.06, 0.10, 0.82), Color(0.2, 0.6, 1.0, 0.3))
+	root_control.add_child(speed_cluster)
+
+	var vb: VBoxContainer = VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 3)
+	speed_cluster.add_child(vb)
+
+	vehicle_name_label = Label.new()
+	vehicle_name_label.text = "MUSCLE CAR"
+	vehicle_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vehicle_name_label.add_theme_font_size_override("font_size", 12)
+	vehicle_name_label.add_theme_color_override("font_color", Color(1.0, 0.78, 0.32))
+	vb.add_child(vehicle_name_label)
+
+	var hb_speed: HBoxContainer = HBoxContainer.new()
+	hb_speed.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_child(hb_speed)
+
+	speed_label = Label.new()
+	speed_label.text = "0"
+	speed_label.add_theme_font_size_override("font_size", 38)
+	speed_label.add_theme_color_override("font_color", Color.WHITE)
+	hb_speed.add_child(speed_label)
+
+	var kmh_unit: Label = Label.new()
+	kmh_unit.text = " KM/H"
+	kmh_unit.add_theme_font_size_override("font_size", 14)
+	kmh_unit.add_theme_color_override("font_color", Color(0.7, 0.75, 0.8))
+	hb_speed.add_child(kmh_unit)
+
+	gear_label = Label.new()
+	gear_label.text = "  ·  GEAR 1"
+	gear_label.add_theme_font_size_override("font_size", 14)
+	gear_label.add_theme_color_override("font_color", Color(0.3, 0.9, 0.5))
+	hb_speed.add_child(gear_label)
+
+	rpm_bar = ProgressBar.new()
+	rpm_bar.min_value = 900.0
+	rpm_bar.max_value = 6500.0
+	rpm_bar.value = 900.0
+	rpm_bar.show_percentage = false
+	rpm_bar.custom_minimum_size = Vector2(265, 6)
+	vb.add_child(rpm_bar)
+
+	health_label = Label.new()
+	health_label.text = "HP 100 / 100  ·  DEFEATED: 0"
+	health_label.add_theme_font_size_override("font_size", 10)
+	health_label.add_theme_color_override("font_color", Color(0.35, 0.95, 0.62))
+	health_label.visible = false
+	vb.add_child(health_label)
+
+	health_bar = ProgressBar.new()
+	health_bar.min_value = 0.0
+	health_bar.max_value = 100.0
+	health_bar.value = 100.0
+	health_bar.show_percentage = false
+	health_bar.custom_minimum_size = Vector2(265, 8)
+	var hp_bg := StyleBoxFlat.new()
+	hp_bg.bg_color = Color(0.12, 0.16, 0.22, 0.9)
+	hp_bg.set_corner_radius_all(3)
+	var hp_fill := StyleBoxFlat.new()
+	hp_fill.bg_color = Color(0.24, 0.92, 0.56, 0.95)
+	hp_fill.set_corner_radius_all(3)
+	health_bar.add_theme_stylebox_override("background", hp_bg)
+	health_bar.add_theme_stylebox_override("fill", hp_fill)
+	health_bar.visible = false
+	vb.add_child(health_bar)
+
+	var hb_tires: HBoxContainer = HBoxContainer.new()
+	vb.add_child(hb_tires)
+
+	drift_label = Label.new()
+	drift_label.text = ""
+	drift_label.add_theme_font_size_override("font_size", 10)
+	drift_label.add_theme_color_override("font_color", Color(1.0, 0.5, 0.1))
+	hb_tires.add_child(drift_label)
+
+func _create_controls_panel() -> void:
+	controls_panel = PanelContainer.new()
+	controls_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	controls_panel.offset_left = 18
+	controls_panel.offset_right = 425
+	controls_panel.offset_top = -140
+	controls_panel.offset_bottom = -18
+	_apply_glass_style(controls_panel, Color(0.04, 0.06, 0.10, 0.78))
+	root_control.add_child(controls_panel)
+
+	var vb: VBoxContainer = VBoxContainer.new()
+	controls_panel.add_child(vb)
+
+	var title: Label = Label.new()
+	title.text = "CONTROLS"
+	title.add_theme_font_size_override("font_size", 11)
+	title.add_theme_color_override("font_color", Color(0.3, 0.85, 1.0, 0.95))
+	vb.add_child(title)
+
+	var text: Label = Label.new()
+	text.text = "W/A/S/D: Move / Drive  |  SPACE: Jump / Brake  |  SHIFT: Sprint / Boost\nQ: Dash  |  CTRL: Slide / Crouch  |  E: Car  |  V: Switch Car\nMouse: Look & Aim  |  RMB (Hold): Gun Sights / Car Orbit  |  LMB / F: Shoot / Swing\n1-6 / Wheel: Weapons  |  Z: Toggle ADS  |  R: Reload  |  M: Map  |  C: View  |  P: Photo"
+	text.add_theme_font_size_override("font_size", 9)
+	text.add_theme_color_override("font_color", Color(0.9, 0.92, 0.96, 0.88))
+	vb.add_child(text)
+
+func _create_weapon_hotbar() -> void:
+	weapon_hotbar_panel = PanelContainer.new()
+	weapon_hotbar_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	weapon_hotbar_panel.offset_left = -245
+	weapon_hotbar_panel.offset_right = 245
+	weapon_hotbar_panel.offset_top = -82
+	weapon_hotbar_panel.offset_bottom = -14
+	_apply_glass_style(weapon_hotbar_panel, Color(0.04, 0.06, 0.11, 0.84), Color(0.28, 0.75, 1.0, 0.35))
+	weapon_hotbar_panel.visible = false
+	root_control.add_child(weapon_hotbar_panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 4)
+	weapon_hotbar_panel.add_child(vb)
+
+	weapon_status_label = Label.new()
+	weapon_status_label.text = "M1911 PISTOL  ·  12 / ∞  [R] RELOAD"
+	weapon_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	weapon_status_label.add_theme_font_size_override("font_size", 11)
+	weapon_status_label.add_theme_color_override("font_color", Color(0.96, 0.88, 0.45))
+	vb.add_child(weapon_status_label)
+
+	var hb := HBoxContainer.new()
+	hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	hb.add_theme_constant_override("separation", 5)
+	vb.add_child(hb)
+
+	for cfg in WeaponCatalogClass.get_all_slot_configs():
+		var wid: int = int(cfg["id"])
+		var slot_p := PanelContainer.new()
+		slot_p.custom_minimum_size = Vector2(72, 28)
+		_apply_glass_style(slot_p, Color(0.08, 0.11, 0.18, 0.85), Color(1.0, 1.0, 1.0, 0.16))
+		var sb := slot_p.get_theme_stylebox("panel") as StyleBoxFlat
+		if sb:
+			sb.content_margin_left = 5
+			sb.content_margin_right = 5
+			sb.content_margin_top = 3
+			sb.content_margin_bottom = 3
+		hb.add_child(slot_p)
+
+		var lbl := Label.new()
+		lbl.text = "[%d] %s" % [int(cfg["slot"]), str(cfg["short_name"])]
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_size_override("font_size", 10)
+		lbl.add_theme_color_override("font_color", Color(0.84, 0.88, 0.94))
+		slot_p.add_child(lbl)
+		weapon_slot_panels[wid] = slot_p
+		weapon_slot_labels[wid] = lbl
+
+func _create_interaction_prompt() -> void:
+	interaction_prompt_panel = PanelContainer.new()
+	interaction_prompt_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	interaction_prompt_panel.offset_left = -210
+	interaction_prompt_panel.offset_right = 210
+	interaction_prompt_panel.offset_top = -126
+	interaction_prompt_panel.offset_bottom = -88
+	_apply_glass_style(interaction_prompt_panel, Color(0.04, 0.10, 0.16, 0.88), Color(0.3, 0.95, 0.75, 0.7))
+	interaction_prompt_panel.visible = false
+	root_control.add_child(interaction_prompt_panel)
+
+	interaction_prompt_label = Label.new()
+	interaction_prompt_label.text = "Press [E] to Enter Vehicle"
+	interaction_prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	interaction_prompt_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	interaction_prompt_label.add_theme_font_size_override("font_size", 13)
+	interaction_prompt_label.add_theme_color_override("font_color", Color(0.9, 1.0, 0.95))
+	interaction_prompt_panel.add_child(interaction_prompt_label)
+
+func _create_radio_banner() -> void:
+	radio_banner = PanelContainer.new()
+	radio_banner.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	radio_banner.offset_left = 18
+	radio_banner.offset_right = 260
+	radio_banner.offset_top = 104
+	radio_banner.offset_bottom = 140
+	_apply_glass_style(radio_banner, Color(0.06, 0.10, 0.16, 0.85))
+	radio_banner.visible = false
+	root_control.add_child(radio_banner)
+
+	radio_banner_label = Label.new()
+	radio_banner_label.text = "📻 Station 1: Horizon Chillout"
+	radio_banner_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	radio_banner_label.add_theme_font_size_override("font_size", 11)
+	radio_banner_label.add_theme_color_override("font_color", Color(0.4, 0.9, 1.0))
+	radio_banner.add_child(radio_banner_label)
+
+func _create_photo_mode_indicator() -> void:
+	photo_indicator = PanelContainer.new()
+	photo_indicator.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	photo_indicator.offset_left = -220
+	photo_indicator.offset_right = 220
+	photo_indicator.offset_top = -80
+	photo_indicator.offset_bottom = -30
+	_apply_glass_style(photo_indicator, Color(0.1, 0.15, 0.25, 0.9))
+	photo_indicator.visible = false
+	root_control.add_child(photo_indicator)
+
+	var photo_lbl: Label = Label.new()
+	photo_lbl.text = "📷 PHOTO MODE ACTIVE\nMouse: Free Look | WASD/QE: Fly Drone | Wheel: Zoom | P / Esc: Exit"
+	photo_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	photo_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	photo_lbl.add_theme_font_size_override("font_size", 11)
+	photo_lbl.add_theme_color_override("font_color", Color(1.0, 0.9, 0.4))
+	photo_indicator.add_child(photo_lbl)
+
+func _apply_glass_style(panel: PanelContainer, bg_color: Color = Color(0.05, 0.07, 0.12, 0.78), border_color: Color = Color(1.0, 1.0, 1.0, 0.15)) -> void:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = bg_color
+	style.corner_radius_top_left = 8
+	style.corner_radius_top_right = 8
+	style.corner_radius_bottom_left = 8
+	style.corner_radius_bottom_right = 8
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.border_color = border_color
+	style.content_margin_left = 12
+	style.content_margin_right = 12
+	style.content_margin_top = 8
+	style.content_margin_bottom = 8
+	panel.add_theme_stylebox_override("panel", style)
+
+# ==============================================================================
+# VEHICLE & ENVIRONMENT BINDINGS
+# ==============================================================================
+
+func set_interaction_prompt(text: String) -> void:
+	if not interaction_prompt_panel or not interaction_prompt_label:
+		return
+	if text == "" or _is_sniper_scoped or _is_photo_hud:
+		interaction_prompt_panel.visible = false
+	else:
+		interaction_prompt_label.text = text
+		interaction_prompt_panel.visible = true
+
+func set_active_vehicle(v: Node3D) -> void:
+	if vehicle and is_instance_valid(vehicle):
+		if vehicle.has_signal("stats_updated") and vehicle.stats_updated.is_connected(_on_vehicle_stats_updated):
+			vehicle.stats_updated.disconnect(_on_vehicle_stats_updated)
+		if vehicle.has_signal("drift_scored") and vehicle.drift_scored.is_connected(_on_drift_scored):
+			vehicle.drift_scored.disconnect(_on_drift_scored)
+		if vehicle.has_signal("track_status_changed") and vehicle.track_status_changed.is_connected(_on_track_status_changed):
+			vehicle.track_status_changed.disconnect(_on_track_status_changed)
+
+	vehicle = v
+	if vehicle:
+		var on_foot_char: bool = (vehicle.get("is_player_character") == true)
+		_is_on_foot_hud = on_foot_char
+		if weapon_hotbar_panel:
+			weapon_hotbar_panel.visible = on_foot_char and not _is_photo_hud
+		if not on_foot_char:
+			_is_sniper_scoped = false
+			_refresh_reticle()
+		if vehicle_name_label:
+			vehicle_name_label.text = vehicle.vehicle_name.to_upper()
+		if rpm_bar:
+			rpm_bar.visible = not on_foot_char
+		if health_bar:
+			health_bar.visible = on_foot_char
+			if on_foot_char:
+				var cur_hp: float = float(vehicle.get("current_health")) if vehicle.get("current_health") != null else 100.0
+				var m_hp: float = float(vehicle.get("max_health")) if vehicle.get("max_health") != null else 100.0
+				update_health(cur_hp, m_hp)
+		if health_label:
+			health_label.visible = on_foot_char
+		if drift_label and on_foot_char:
+			drift_label.text = "ON FOOT  ·  [F] SHOVE  ·  [E] ENTER VEHICLE"
+			drift_label.visible = true
+		elif drift_label:
+			drift_label.text = ""
+			drift_label.visible = false
+		if vehicle.has_signal("stats_updated") and not vehicle.stats_updated.is_connected(_on_vehicle_stats_updated):
+			vehicle.stats_updated.connect(_on_vehicle_stats_updated)
+		if vehicle.has_signal("drift_scored") and not vehicle.drift_scored.is_connected(_on_drift_scored):
+			vehicle.drift_scored.connect(_on_drift_scored)
+		if vehicle.has_signal("track_status_changed") and not vehicle.track_status_changed.is_connected(_on_track_status_changed):
+			vehicle.track_status_changed.connect(_on_track_status_changed)
+
+func _on_vehicle_stats_updated(speed: float, rpm: float, gear: int, is_drift: bool) -> void:
+	if speed_label:
+		speed_label.text = str(int(speed))
+	if vehicle and vehicle.get("is_player_character") == true:
+		if rpm_bar:
+			rpm_bar.visible = false
+		if drift_label:
+			var dash_cd: float = float(vehicle.get("dash_cooldown_remaining")) if vehicle.get("dash_cooldown_remaining") != null else 0.0
+			var air_dashes: int = int(vehicle.get("air_dashes_remaining")) if vehicle.get("air_dashes_remaining") != null else 0
+			var dash_txt: String = "DASH %.1fs" % dash_cd if dash_cd > 0.05 else ("AIR DASH [Q]" if (vehicle.is_in_air and air_dashes > 0) else "DASH READY [Q]")
+			drift_label.text = "ON FOOT  ·  %s  ·  [E] ENTER VEHICLE" % dash_txt
+			drift_label.visible = true
+		if gear_label:
+			if vehicle.is_in_water:
+				gear_label.text = "  ·  WADING"
+				gear_label.add_theme_color_override("font_color", Color(0.25, 0.82, 1.0))
+			elif vehicle.get("is_dashing"):
+				gear_label.text = "  ·  DASHING"
+				gear_label.add_theme_color_override("font_color", Color(0.35, 0.98, 1.0))
+			elif vehicle.get("is_sliding"):
+				gear_label.text = "  ·  SLIDING"
+				gear_label.add_theme_color_override("font_color", Color(1.0, 0.65, 0.2))
+			elif vehicle.get("is_running_jump") and vehicle.is_in_air:
+				gear_label.text = "  ·  RUNNING JUMP"
+				gear_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
+			elif vehicle.is_in_air:
+				var anim_n: String = str(vehicle.get("current_anim_name"))
+				gear_label.text = "  ·  FALLING" if anim_n == "FallLoop" else "  ·  JUMPING"
+				gear_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
+			elif vehicle.get("is_crouching"):
+				gear_label.text = "  ·  CROUCHING"
+				gear_label.add_theme_color_override("font_color", Color(0.7, 0.85, 1.0))
+			elif vehicle.get("is_sprinting"):
+				gear_label.text = "  ·  RUNNING"
+				gear_label.add_theme_color_override("font_color", Color(0.3, 0.95, 0.65))
+			elif speed > 1.0:
+				gear_label.text = "  ·  WALKING"
+				gear_label.add_theme_color_override("font_color", Color(0.4, 0.9, 1.0))
+			else:
+				gear_label.text = "  ·  IDLE"
+				gear_label.add_theme_color_override("font_color", Color(0.75, 0.82, 0.9))
+		return
+	if rpm_bar:
+		rpm_bar.visible = true
+		rpm_bar.value = rpm
+	if gear_label:
+		if vehicle and vehicle.is_in_water:
+			gear_label.text = "  ·  WATER WADING"
+			gear_label.add_theme_color_override("font_color", Color(0.25, 0.82, 1.0))
+		elif vehicle and vehicle.get("is_crawler_active"):
+			gear_label.text = "  ·  LOW GEAR"
+			gear_label.add_theme_color_override("font_color", Color(1.0, 0.82, 0.2))
+		elif is_drift:
+			gear_label.text = "  ·  DRIFTING"
+			gear_label.add_theme_color_override("font_color", Color(1.0, 0.4, 0.1))
+		elif gear == 0:
+			gear_label.text = "  ·  REV"
+			gear_label.add_theme_color_override("font_color", Color(1.0, 0.3, 0.3))
+		else:
+			gear_label.text = "  ·  GEAR %d" % gear
+			gear_label.add_theme_color_override("font_color", Color(0.3, 0.9, 0.5))
+
+func _on_drift_scored(score: int, multiplier: float) -> void:
+	if score > 0:
+		drift_label.text = "DRIFT: %d (x%.1f)" % [score, multiplier]
+		drift_label.visible = true
+	else:
+		drift_label.text = ""
+		drift_label.visible = false
+
+func _on_track_status_changed(_on_track: bool, _route_name: String, surface_name: String, _surface_id: int) -> void:
+	if not track_surface_label:
+		return
+	if surface_name != "":
+		track_surface_label.text = "• " + surface_name
+	else:
+		track_surface_label.text = "• Rolling Planetary Terrain"
+	track_surface_label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.85))
+
+func show_radio_banner(station_name: String) -> void:
+	if radio_banner_label:
+		radio_banner_label.text = station_name
+	if radio_banner:
+		radio_banner.visible = true
+		radio_banner.modulate.a = 1.0
+		radio_banner_timer = 3.5
+
+func show_weather_notification(weather_name: String) -> void:
+	if weather_label:
+		weather_label.text = "⛅ %s [Y]" % weather_name.to_upper()
+
+func show_biome_notification(biome_name: String, weights: Dictionary) -> void:
+	biome_label.text = biome_name.to_upper()
+	var desc: String = ""
+	if weights.get("jungle", 0.0) > 0.35:
+		desc = "Dense jungle canopy · Tropical palm groves · Rolling valleys"
+	elif weights.get("mountain", 0.0) > 0.35:
+		desc = "Granite crags · Alpine conifers · Highland peaks"
+	elif weights.get("glacier", 0.0) > 0.35:
+		desc = "Permafrost ice fields · Crystal spires · Aurora skies"
+	else:
+		desc = "Amber grasslands · Golden savannas · Endless rolling plains"
+
+	biome_sub_label.text = desc
+	biome_banner.modulate.a = 1.0
+	biome_timer = 5.0
+
+func update_time(time_hours: float, time_str: String) -> void:
+	var icon: String = "☀️"
+	if time_hours < 5.5 or time_hours > 20.5:
+		icon = "🌙"
+	elif time_hours < 7.0 or time_hours > 18.0:
+		icon = "🌅"
+	var suffix: String = "AM" if time_hours < 12.0 else "PM"
+	time_label.text = "%s %s %s" % [icon, time_str, suffix]
+
+func set_photo_mode(active: bool) -> void:
+	_is_photo_hud = active
+	if photo_indicator:
+		photo_indicator.visible = active
+	if weapon_hotbar_panel:
+		weapon_hotbar_panel.visible = _is_on_foot_hud and not active
+	if interaction_prompt_panel and active:
+		interaction_prompt_panel.visible = false
+	if controls_panel:
+		controls_panel.visible = not active
+	if env_status_panel:
+		env_status_panel.visible = not active
+	if speed_cluster:
+		speed_cluster.visible = not active
+	if compass_panel:
+		compass_panel.visible = not active
+	_refresh_reticle()
+
+func update_weapon_status(weapon_id: int, ammo: int, mag_size: int, is_reloading: bool, is_aiming: bool) -> void:
+	_equipped_weapon_id = weapon_id
+	var cfg: Dictionary = WeaponCatalogClass.get_weapon_config(weapon_id)
+	var accent: Color = cfg.get("hud_color", Color.WHITE)
+	var is_sniper: bool = (weapon_id == WeaponCatalogClass.WeaponId.SNIPER_L118A1)
+	_is_sniper_scoped = _is_on_foot_hud and not _is_photo_hud and is_sniper and is_aiming
+
+	if weapon_status_label:
+		if weapon_id == WeaponCatalogClass.WeaponId.UNARMED:
+			weapon_status_label.text = "UNARMED  ·  [1-6] EQUIP WEAPON  ·  [F] SHOVE"
+		elif str(cfg["kind"]) == "melee":
+			weapon_status_label.text = "%s [%s]  ·  [LMB / F] CLEAVE" % [str(cfg["name"]).to_upper(), str(cfg["category"])]
+		elif is_reloading:
+			weapon_status_label.text = "%s  ·  RELOADING..." % str(cfg["name"]).to_upper()
+		else:
+			var one_shot_tag: String = "  ·  1-SHOT LETHAL" if bool(cfg.get("one_shot_kill", false)) else ""
+			weapon_status_label.text = "%s%s  ·  %d / ∞  [R]" % [str(cfg["name"]).to_upper(), one_shot_tag, ammo]
+		weapon_status_label.add_theme_color_override("font_color", accent)
+
+	for wid_var in weapon_slot_panels.keys():
+		var wid: int = int(wid_var)
+		var slot_p: PanelContainer = weapon_slot_panels[wid]
+		var slot_l: Label = weapon_slot_labels[wid]
+		var sb := slot_p.get_theme_stylebox("panel") as StyleBoxFlat
+		var active: bool = (wid == weapon_id)
+		if sb:
+			if active:
+				sb.bg_color = Color(accent.r * 0.25, accent.g * 0.25, accent.b * 0.25, 0.94)
+				sb.border_color = accent
+				sb.set_border_width_all(2)
+			else:
+				sb.bg_color = Color(0.08, 0.11, 0.18, 0.80)
+				sb.border_color = Color(1.0, 1.0, 1.0, 0.14)
+				sb.set_border_width_all(1)
+		if slot_l:
+			slot_l.add_theme_color_override("font_color", Color.WHITE if active else Color(0.72, 0.78, 0.86))
+
+	_crosshair_spread = 2.4 if is_aiming else (5.0 + float(cfg.get("spread_deg", 1.0)) * 2.2)
+	if _is_sniper_scoped:
+		if interaction_prompt_panel:
+			interaction_prompt_panel.visible = false
+		if biome_banner:
+			biome_banner.visible = false
+	else:
+		if biome_banner:
+			biome_banner.visible = true
+	_refresh_reticle()
+
+func show_hitmarker(is_kill: bool = false) -> void:
+	_hitmarker_timer = 0.22 if is_kill else 0.14
+	_hitmarker_kill = is_kill
+	_refresh_reticle()
+
+func _refresh_reticle() -> void:
+	if not reticle_overlay:
+		return
+	var r := reticle_overlay as ReticleOverlay
+	if not r:
+		return
+	var cfg: Dictionary = WeaponCatalogClass.get_weapon_config(_equipped_weapon_id)
+	r.show_scope = _is_sniper_scoped
+	r.show_crosshair = _is_on_foot_hud and not _is_photo_hud and not _is_sniper_scoped and (_equipped_weapon_id != WeaponCatalogClass.WeaponId.UNARMED)
+	r.is_melee = (str(cfg.get("kind", "")) == "melee")
+	r.spread_px = _crosshair_spread
+	r.accent_color = cfg.get("hud_color", Color(0.95, 0.98, 1.0, 0.9))
+	r.hit_alpha = clampf(_hitmarker_timer / 0.18, 0.0, 1.0)
+	r.hit_is_kill = _hitmarker_kill
+	r.queue_redraw()
+
+# ==============================================================================
+# PROCESS & ANIMATION
+# ==============================================================================
+
+func update_health(hp: float, max_hp: float) -> void:
+	if health_bar:
+		health_bar.max_value = maxf(1.0, max_hp)
+		health_bar.value = clampf(hp, 0.0, max_hp)
+	if health_label:
+		health_label.text = "HP %d / %d  ·  ZOMBIES DEFEATED: %d" % [int(ceil(hp)), int(round(max_hp)), zombie_defeated_count]
+		var frac: float = hp / maxf(1.0, max_hp)
+		if frac <= 0.30:
+			health_label.add_theme_color_override("font_color", Color(1.0, 0.32, 0.32))
+		elif frac <= 0.60:
+			health_label.add_theme_color_override("font_color", Color(1.0, 0.78, 0.28))
+		else:
+			health_label.add_theme_color_override("font_color", Color(0.35, 0.95, 0.62))
+
+func update_zombie_stats(defeated: int) -> void:
+	zombie_defeated_count = defeated
+	if vehicle and vehicle.get("is_player_character") == true:
+		var cur_hp: float = float(vehicle.get("current_health")) if vehicle.get("current_health") != null else 100.0
+		var m_hp: float = float(vehicle.get("max_health")) if vehicle.get("max_health") != null else 100.0
+		update_health(cur_hp, m_hp)
+
+func flash_damage() -> void:
+	hurt_flash_alpha = 0.38
+	if hurt_overlay:
+		hurt_overlay.color = Color(0.85, 0.08, 0.08, hurt_flash_alpha)
+
+func _process(delta: float) -> void:
+	if _hitmarker_timer > 0.0:
+		_hitmarker_timer = maxf(0.0, _hitmarker_timer - delta)
+		_refresh_reticle()
+	if hurt_flash_alpha > 0.0:
+		hurt_flash_alpha = maxf(0.0, hurt_flash_alpha - delta * 1.45)
+		if hurt_overlay:
+			hurt_overlay.color = Color(0.85, 0.08, 0.08, hurt_flash_alpha)
+	if vehicle:
+		var v_pos: Vector3 = vehicle.global_position
+		var planet_r: float = 3000.0
+		var alt_m: float = maxf(0.0, v_pos.length() - planet_r)
+		altitude_label.text = "⛰️ ALT: %d m" % int(alt_m)
+
+		var up: Vector3 = v_pos.normalized() if v_pos.length_squared() > 1.0 else Vector3.UP
+		var north: Vector3 = (Vector3.UP - up * Vector3.UP.dot(up)).normalized()
+		if north.length_squared() < 0.01:
+			north = Vector3.FORWARD
+		var east: Vector3 = up.cross(north).normalized()
+		var car_fwd: Vector3 = - vehicle.global_transform.basis.z
+		var fwd_tangent: Vector3 = (car_fwd - up * car_fwd.dot(up)).normalized()
+		var deg: float = fmod(rad_to_deg(atan2(fwd_tangent.dot(east), fwd_tangent.dot(north))) + 360.0, 360.0)
+		compass_label.text = "%s  ·  %03d°" % [_get_cardinal(deg), int(deg)]
+
+	if biome_timer > 0.0:
+		biome_timer -= delta
+		if biome_timer <= 0.0:
+			var tw: Tween = create_tween()
+			tw.tween_property(biome_banner, "modulate:a", 0.0, 1.0)
+
+	if radio_banner_timer > 0.0:
+		radio_banner_timer -= delta
+		if radio_banner_timer <= 0.0:
+			var tw_r: Tween = create_tween()
+			tw_r.tween_property(radio_banner, "modulate:a", 0.0, 0.8)
+			tw_r.finished.connect(func(): radio_banner.visible = false)
+
+func _get_cardinal(deg: float) -> String:
+	var cardinals: Array[String] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW", "N"]
+	var idx: int = int(round(deg / 45.0)) % 8
+	return cardinals[idx]

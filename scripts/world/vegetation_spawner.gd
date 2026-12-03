@@ -1,0 +1,1135 @@
+class_name VegetationSpawner
+extends Node3D
+
+## VegetationSpawner
+## High-performance procedural biome ecology, geological outcroppings,
+## shoreline flora, and canonical exploration landmarks across the Cube-Sphere planet.
+##
+## Features:
+## - Exact 3D barycentric triangle snapping onto spherical terrain chunks (zero floating)
+## - Dense jittered grid ecological sampling with 3D cluster noise for natural groves & glades
+## - Multi-variant biome trees, ground flora, rocks/cliffs, water lilies, logs, and wind grass
+## - Spherical radial-aligned physics colliders for near-player chunks
+## - Exact cube-face projection for unique, non-duplicated landmark placement
+
+const BiomeManagerClass = preload("res://scripts/world/biome_manager.gd")
+
+# ------------------------------------------------------------------------------
+# 1. Jungle & Rainforest Meshes
+# ------------------------------------------------------------------------------
+static var mesh_jungle_giant: Mesh
+static var mesh_palm: Mesh
+static var mesh_palm_bend: Mesh
+static var mesh_bush_jungle: Mesh
+static var mesh_fern: Mesh
+static var mesh_flower_meadow: Mesh
+static var mesh_clover: Mesh
+static var mesh_mushrooms: Mesh
+static var mesh_mossy_rock: Mesh
+static var mesh_water_lily: Mesh
+static var mesh_fallen_log: Mesh
+static var mesh_tree_stump: Mesh
+
+# ------------------------------------------------------------------------------
+# 2. Alpine Mountain Meshes
+# ------------------------------------------------------------------------------
+static var mesh_pine: Mesh
+static var mesh_pine_sketchfab: Mesh
+static var mesh_pine_detailed: Mesh
+static var mesh_pine_round: Mesh
+static var mesh_snowy_pine: Mesh
+static var mesh_birch: Mesh
+static var mesh_mountain_rock: Mesh
+static var mesh_scree_boulder: Mesh
+static var mesh_cairn: Mesh
+
+# ------------------------------------------------------------------------------
+# 3. Glacier & Arctic Meshes
+# ------------------------------------------------------------------------------
+static var mesh_ice_spire: Mesh
+static var mesh_ice_boulder: Mesh
+static var mesh_glacier_crystal: Mesh
+static var mesh_frost_grass: Mesh
+static var mesh_snowdrops: Mesh
+static var mesh_coastal_cliff: Mesh
+
+# ------------------------------------------------------------------------------
+# 4. Desert Canyon & Foothills Meshes
+# ------------------------------------------------------------------------------
+static var mesh_savanna_plateau: Mesh
+static var mesh_autumn_oak: Mesh
+static var mesh_desert_cactus: Mesh
+static var mesh_cactus_cluster: Mesh
+static var mesh_desert_succulent: Mesh
+static var mesh_savanna_thornbush: Mesh
+static var mesh_canyon_rock: Mesh
+static var mesh_desert_boulder: Mesh
+static var mesh_desert_spire: Mesh
+static var mesh_camp_tent: Mesh
+static var mesh_camp_fence: Mesh
+static var mesh_campfire: Mesh
+
+# ------------------------------------------------------------------------------
+# 5. Ancient Ruin Accents & Procedural Wind Grass
+# ------------------------------------------------------------------------------
+static var mesh_ruin_obelisk: Mesh
+static var mesh_ruin_column: Mesh
+static var mesh_ruin_stone_arch: Mesh
+static var mesh_grass_clump: Mesh
+static var mat_grass_wind: ShaderMaterial
+static var landmark_scenes: Dictionary = {}
+
+static var meshes_loaded: bool = false
+
+static func get_grass_material() -> ShaderMaterial:
+	_setup_grass_tuft_mesh()
+	return mat_grass_wind
+
+static func preload_assets() -> void:
+	_load_meshes()
+
+# ==============================================================================
+# MESH LOADING & INITIALIZATION
+# ==============================================================================
+
+static func _load_meshes() -> void:
+	if meshes_loaded:
+		return
+
+	# Jungle & Rainforest
+	mesh_jungle_giant = _extract_mesh("res://assets/models/tree_jungle_giant.glb")
+	mesh_palm = _extract_mesh("res://assets/models/tree_palm.glb")
+	mesh_palm_bend = _extract_mesh("res://assets/models/tree_palm_bend.glb")
+	mesh_bush_jungle = _extract_mesh("res://assets/models/bush_jungle.glb")
+	mesh_fern = _extract_mesh("res://assets/models/fern_bush.glb")
+	mesh_flower_meadow = _extract_mesh("res://assets/models/flower_meadow_cluster.glb")
+	mesh_clover = _extract_mesh("res://assets/models/flora_meadow_clover.glb")
+	mesh_mushrooms = _extract_mesh("res://assets/models/flora_forest_mushrooms.glb")
+	mesh_mossy_rock = _extract_mesh("res://assets/models/rock_mossy.glb")
+	mesh_water_lily = _extract_mesh("res://assets/models/water_lily.glb")
+	mesh_fallen_log = _extract_mesh("res://assets/models/fallen_log.glb")
+	mesh_tree_stump = _extract_mesh("res://assets/models/tree_stump.glb")
+
+	# Alpine Mountain
+	mesh_pine = _extract_mesh("res://assets/models/tree_pine_tall.glb")
+	mesh_pine_sketchfab = _extract_mesh("res://assets/models/tree_pine_sketchfab.glb")
+	mesh_pine_detailed = _extract_mesh("res://assets/models/tree_pine_detailed.glb")
+	mesh_pine_round = _extract_mesh("res://assets/models/tree_pine_round.glb")
+	mesh_snowy_pine = _extract_mesh("res://assets/models/tree_pine_snowy.glb")
+	mesh_birch = _extract_mesh("res://assets/models/tree_deciduous_birch.glb")
+	mesh_mountain_rock = _extract_mesh("res://assets/models/rock_mountain_cliff.glb")
+	mesh_scree_boulder = _extract_mesh("res://assets/models/rock_scree_boulder.glb")
+	mesh_cairn = _extract_mesh("res://assets/models/cairn_stone.glb")
+
+	# Glacier & Arctic
+	mesh_ice_spire = _extract_mesh("res://assets/models/ice_spire.glb")
+	mesh_ice_boulder = _extract_mesh("res://assets/models/ice_boulder.glb")
+	mesh_glacier_crystal = _extract_mesh("res://assets/models/glacier_crystal.glb")
+	mesh_frost_grass = _extract_mesh("res://assets/models/flora_tundra_frostgrass.glb")
+	mesh_snowdrops = _extract_mesh("res://assets/models/flora_tundra_snowdrops.glb")
+	mesh_coastal_cliff = _extract_mesh("res://assets/models/rock_coastal_cliff.glb")
+
+	# Desert Canyon & Foothills
+	mesh_savanna_plateau = _extract_mesh("res://assets/models/tree_savanna_plateau.glb")
+	mesh_autumn_oak = _extract_mesh("res://assets/models/tree_autumn_oak.glb")
+	mesh_desert_cactus = _extract_mesh("res://assets/models/flora_desert_cactus.glb")
+	mesh_cactus_cluster = _extract_mesh("res://assets/models/flora_cactus_cluster.glb")
+	mesh_desert_succulent = _extract_mesh("res://assets/models/flora_desert_succulent.glb")
+	mesh_savanna_thornbush = _extract_mesh("res://assets/models/flora_savanna_thornbush.glb")
+	mesh_canyon_rock = _extract_mesh("res://assets/models/rock_canyon_sandstone.glb")
+	mesh_desert_boulder = _extract_mesh("res://assets/models/rock_desert_boulder.glb")
+	mesh_desert_spire = _extract_mesh("res://assets/models/rock_desert_spire.glb")
+	mesh_camp_tent = _extract_mesh("res://assets/models/building_camp_tent.glb")
+	mesh_camp_fence = _extract_mesh("res://assets/models/camp_fence.glb")
+	mesh_campfire = _extract_mesh("res://assets/models/campfire_stones.glb")
+
+	# Ruin Props
+	mesh_ruin_obelisk = _extract_mesh("res://assets/models/ruin_obelisk.glb")
+	mesh_ruin_column = _extract_mesh("res://assets/models/ruin_column.glb")
+	mesh_ruin_stone_arch = _extract_mesh("res://assets/models/ruin_stone_arch.glb")
+
+	# Pre-load all 16 canonical landmark scenes to eliminate runtime synchronous stalls
+	var landmark_paths: Array[String] = [
+		"res://assets/models/landmark_firewatch.glb",
+		"res://assets/models/landmark_radar.glb",
+		"res://assets/models/landmark_pyramid.glb",
+		"res://assets/models/forest_riverbank_grove.glb",
+		"res://assets/models/landmark_crashed_plane.glb",
+		"res://assets/models/landmark_bridge.glb",
+		"res://assets/models/landmark_arch.glb",
+		"res://assets/models/building_cabin.glb",
+		"res://assets/models/building_lodge.glb",
+		"res://assets/models/building_outpost.glb",
+		"res://assets/models/relic_scrubber_tower.glb",
+		"res://assets/models/relic_collapsed_monorail.glb",
+		"res://assets/models/relic_flooded_seed_vault.glb",
+		"res://assets/models/relic_solar_collector_array.glb",
+		"res://assets/models/relic_exodus_launch_cradle.glb",
+		"res://assets/models/relic_highway_overpass.glb"
+	]
+	for lp in landmark_paths:
+		if not landmark_scenes.has(lp) and ResourceLoader.exists(lp):
+			var scn: PackedScene = load(lp)
+			if scn:
+				landmark_scenes[lp] = scn
+
+	_setup_grass_tuft_mesh()
+	meshes_loaded = true
+
+static func _sanitize_scene_materials(node: Node) -> void:
+	var stack: Array[Node] = [node]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is MeshInstance3D and cur.mesh:
+			var m: Mesh = cur.mesh
+			for si in range(m.get_surface_count()):
+				var mat: Material = m.surface_get_material(si)
+				if mat is BaseMaterial3D:
+					var bm := mat as BaseMaterial3D
+					var arr: Array = m.surface_get_arrays(si)
+					var cols = arr[Mesh.ARRAY_COLOR]
+					if cols != null and cols.size() > 0 and not ("Bark" in bm.resource_name):
+						bm.vertex_color_use_as_albedo = true
+		for ch in cur.get_children():
+			stack.append(ch)
+
+static func _extract_mesh(path: String) -> Mesh:
+	if not ResourceLoader.exists(path):
+		return null
+	var scene: PackedScene = load(path)
+	if not scene:
+		return null
+	var inst: Node = scene.instantiate()
+	_sanitize_scene_materials(inst)
+	var mesh: Mesh = _find_first_mesh(inst)
+	inst.queue_free()
+	return mesh
+
+static func _find_first_mesh(node: Node) -> Mesh:
+	if node is MeshInstance3D and node.mesh:
+		return node.mesh
+	for child in node.get_children():
+		var m = _find_first_mesh(child)
+		if m:
+			return m
+	return null
+
+static func _setup_grass_tuft_mesh() -> void:
+	if mesh_grass_clump:
+		return
+
+	if not mat_grass_wind:
+		mat_grass_wind = ShaderMaterial.new()
+		mat_grass_wind.shader = load("res://assets/shaders/grass_wind.gdshader")
+
+	var loaded: Mesh = _extract_mesh("res://assets/models/flora_grass_tuft.glb")
+	if not loaded:
+		push_error("Failed to load Sketchfab grass tuft mesh: res://assets/models/flora_grass_tuft.glb")
+		return
+
+	var tex: Texture2D = null
+	if loaded.get_surface_count() > 0:
+		var src_mat: Material = loaded.surface_get_material(0)
+		if src_mat is BaseMaterial3D:
+			tex = (src_mat as BaseMaterial3D).albedo_texture
+	if tex:
+		mat_grass_wind.set_shader_parameter("albedo_tex", tex)
+
+	var dup_mesh: Mesh = loaded.duplicate(true)
+	if dup_mesh.get_surface_count() > 0:
+		dup_mesh.surface_set_material(0, mat_grass_wind)
+	mesh_grass_clump = dup_mesh
+
+# ==============================================================================
+# NODE LIFECYCLE & CONTAINERS
+# ==============================================================================
+
+var multimesh_instances: Array[MultiMeshInstance3D] = []
+var landmark_instances: Array[Node3D] = []
+var collision_body: StaticBody3D
+
+func _ready() -> void:
+	_load_meshes()
+
+func clear() -> void:
+	clear_scatter_only()
+	for inst in landmark_instances:
+		if is_instance_valid(inst):
+			inst.queue_free()
+	landmark_instances.clear()
+
+func clear_scatter_only() -> void:
+	for mm in multimesh_instances:
+		if is_instance_valid(mm):
+			mm.queue_free()
+	multimesh_instances.clear()
+
+	if is_instance_valid(collision_body):
+		collision_body.queue_free()
+		collision_body = null
+
+static var noise_cluster: FastNoiseLite = null
+
+static func _get_cluster_noise() -> FastNoiseLite:
+	if not noise_cluster:
+		noise_cluster = FastNoiseLite.new()
+		noise_cluster.seed = 1337
+		noise_cluster.frequency = 0.016
+		noise_cluster.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	return noise_cluster
+
+## Exact 3D Spherical Triangle Barycentric Snapping:
+## Interpolates the true rendered triangle plane inside chunk_verts at normalized (u_ratio, v_ratio) in [0, 1].
+static func _sample_spherical_chunk(
+	u_ratio: float,
+	v_ratio: float,
+	c_verts: PackedVector3Array,
+	c_norms: PackedVector3Array,
+	subs: int
+) -> Dictionary:
+	var vert_count_per_side: int = subs + 1
+	var gx: float = clampf(u_ratio * float(subs), 0.0, float(subs) - 0.001)
+	var gz: float = clampf(v_ratio * float(subs), 0.0, float(subs) - 0.001)
+	var x0: int = int(floorf(gx))
+	var z0: int = int(floorf(gz))
+	var fu: float = gx - float(x0)
+	var fv: float = gz - float(z0)
+
+	var i0: int = z0 * vert_count_per_side + x0
+	var i1: int = i0 + 1
+	var i2: int = (z0 + 1) * vert_count_per_side + x0
+	var i3: int = i2 + 1
+
+	var p0: Vector3 = c_verts[i0]
+	var p1: Vector3 = c_verts[i1]
+	var p2: Vector3 = c_verts[i2]
+	var p3: Vector3 = c_verts[i3]
+
+	var pos: Vector3
+	var norm: Vector3
+	# TerrainChunk uses diagonal i1 -> i2 across quads: (i0, i2, i1) and (i1, i2, i3)
+	if (fu + fv) <= 1.0:
+		pos = p0 + fu * (p1 - p0) + fv * (p2 - p0)
+		norm = (c_norms[i0] + fu * (c_norms[i1] - c_norms[i0]) + fv * (c_norms[i2] - c_norms[i0])).normalized()
+	else:
+		var a: float = 1.0 - fu
+		var b: float = 1.0 - fv
+		pos = p3 + a * (p2 - p3) + b * (p1 - p3)
+		norm = (c_norms[i3] + a * (c_norms[i2] - c_norms[i3]) + b * (c_norms[i1] - c_norms[i3])).normalized()
+
+	if norm.dot(pos) < 0.0:
+		norm = - norm
+	return {"pos": pos, "normal": norm}
+
+## Builds a strictly right-handed orthonormal 3D basis with Y along target_up
+## and rotated by rot_angle around target_up. Determinant is guaranteed +1.0.
+static func _align_basis_to(target_up: Vector3, rot_angle: float) -> Basis:
+	var fwd_hint: Vector3 = Vector3.FORWARD if absf(target_up.z) < 0.85 else Vector3.RIGHT
+	var tangent_fwd: Vector3 = (fwd_hint - target_up * fwd_hint.dot(target_up)).normalized()
+	tangent_fwd = tangent_fwd.rotated(target_up, rot_angle).normalized()
+	return Basis.looking_at(tangent_fwd, target_up)
+
+static func _make_tree_transform(sphere_dir: Vector3, norm: Vector3, pos: Vector3, rot_y: float, scale_var: float, scale_mult: float, embed_depth: float) -> Transform3D:
+	var tree_up: Vector3 = (sphere_dir * 0.90 + norm * 0.10).normalized()
+	var b_tree: Basis = _align_basis_to(tree_up, rot_y).scaled(Vector3.ONE * (scale_var * scale_mult))
+	return Transform3D(b_tree, pos - sphere_dir * (embed_depth * scale_var))
+
+static func _make_flora_transform(sphere_dir: Vector3, norm: Vector3, pos: Vector3, rot_y: float, scale_var: float, scale_mult: float, embed_depth: float) -> Transform3D:
+	var flora_up: Vector3 = (norm * 0.78 + sphere_dir * 0.22).normalized()
+	var b_flora: Basis = _align_basis_to(flora_up, rot_y).scaled(Vector3.ONE * (scale_var * scale_mult))
+	return Transform3D(b_flora, pos - sphere_dir * (embed_depth * scale_var))
+
+static func _make_rock_transform(sphere_dir: Vector3, norm: Vector3, pos: Vector3, rot_y: float, scale_var: float, scale_mult: float, embed_depth: float) -> Transform3D:
+	var rock_up: Vector3 = (norm * 0.65 + sphere_dir * 0.35).normalized()
+	var b_rock: Basis = _align_basis_to(rock_up, rot_y).scaled(Vector3.ONE * (scale_var * scale_mult))
+	return Transform3D(b_rock, pos - sphere_dir * (embed_depth * scale_var))
+
+static func _hash3(x: float, y: float, z: float) -> float:
+	var n: float = sin(x * 12.9898 + y * 78.233 + z * 45.164) * 43758.5453
+	return fmod(absf(n), 1.0)
+
+# ==============================================================================
+# CUBE-SPHERE EXACT LANDMARK OWNERSHIP
+# ==============================================================================
+
+static func _project_dir_to_cube_face(dir: Vector3) -> Dictionary:
+	var d: Vector3 = dir.normalized()
+	var ax: float = absf(d.x)
+	var ay: float = absf(d.y)
+	var az: float = absf(d.z)
+	if az >= ax and az >= ay:
+		if d.z >= 0.0:
+			return {"face": 0, "u": d.x / d.z, "v": d.y / d.z}
+		return {"face": 1, "u": d.x / d.z, "v": - d.y / d.z}
+	elif ax >= ay and ax >= az:
+		if d.x >= 0.0:
+			return {"face": 2, "u": - d.z / d.x, "v": d.y / d.x}
+		return {"face": 3, "u": - d.z / d.x, "v": - d.y / d.x}
+	else:
+		if d.y >= 0.0:
+			return {"face": 4, "u": d.x / d.y, "v": - d.z / d.y}
+		return {"face": 5, "u": - d.x / d.y, "v": - d.z / d.y}
+
+static func _get_landmark_asset_spec(l_name: String) -> Dictionary:
+	var l_low: String = l_name.to_lower()
+	if "firewatch" in l_low:
+		return {"path": "res://assets/models/landmark_firewatch.glb", "col_rad": 3.2, "col_h": 19.0}
+	elif "radar" in l_low:
+		return {"path": "res://assets/models/landmark_radar.glb", "col_rad": 4.5, "col_h": 14.5}
+	elif "pyramid" in l_low:
+		return {"path": "res://assets/models/landmark_pyramid.glb", "col_rad": 8.5, "col_h": 13.0}
+	elif "plane" in l_low:
+		return {"path": "res://assets/models/landmark_crashed_plane.glb", "col_rad": 4.0, "col_h": 4.0}
+	elif "bridge" in l_low:
+		return {"path": "res://assets/models/landmark_bridge.glb", "col_rad": 4.0, "col_h": 6.0}
+	elif "arch" in l_low:
+		return {"path": "res://assets/models/landmark_arch.glb", "col_rad": 2.8, "col_h": 14.0}
+	elif "grove" in l_low or "riverbank" in l_low:
+		return {"path": "res://assets/models/forest_riverbank_grove.glb", "col_rad": 5.5, "col_h": 8.0}
+	elif "cabin" in l_low:
+		return {"path": "res://assets/models/building_cabin.glb", "col_rad": 3.6, "col_h": 6.5}
+	elif "lodge" in l_low:
+		return {"path": "res://assets/models/building_lodge.glb", "col_rad": 5.0, "col_h": 9.0}
+	elif "outpost" in l_low:
+		return {"path": "res://assets/models/building_outpost.glb", "col_rad": 3.5, "col_h": 5.2}
+	elif "scrubber" in l_low:
+		return {"path": "res://assets/models/relic_scrubber_tower.glb", "col_rad": 6.0, "col_h": 28.0}
+	elif "monorail" in l_low:
+		return {"path": "res://assets/models/relic_collapsed_monorail.glb", "col_rad": 7.0, "col_h": 16.0}
+	elif "seed vault" in l_low or "vault" in l_low:
+		return {"path": "res://assets/models/relic_flooded_seed_vault.glb", "col_rad": 7.5, "col_h": 9.0}
+	elif "solar" in l_low or "collector" in l_low:
+		return {"path": "res://assets/models/relic_solar_collector_array.glb", "col_rad": 6.5, "col_h": 11.5}
+	elif "exodus" in l_low or "cradle" in l_low:
+		return {"path": "res://assets/models/relic_exodus_launch_cradle.glb", "col_rad": 8.0, "col_h": 35.0}
+	elif "overpass" in l_low:
+		return {"path": "res://assets/models/relic_highway_overpass.glb", "col_rad": 7.5, "col_h": 15.0}
+	return {}
+
+static func get_chunk_landmarks_spherical(f_idx: int, cx: int, cy: int, c_per_face: int, biome_mgr: BiomeManagerClass) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var u_step: float = 2.0 / float(c_per_face)
+	var u_min: float = -1.0 + float(cx) * u_step
+	var u_max: float = u_min + u_step
+	var v_min: float = -1.0 + float(cy) * u_step
+	var v_max: float = v_min + u_step
+
+	for poi in BiomeManagerClass.PLANET_LANDMARKS:
+		var p_dir: Vector3 = (poi["dir"] as Vector3).normalized()
+		var proj: Dictionary = _project_dir_to_cube_face(p_dir)
+		if proj["face"] != f_idx:
+			continue
+		var u_l: float = proj["u"]
+		var v_l: float = proj["v"]
+		var in_u: bool = (u_l >= u_min and (u_l < u_max or (cx == c_per_face - 1 and u_l <= u_max + 0.0001)))
+		var in_v: bool = (v_l >= v_min and (v_l < v_max or (cy == c_per_face - 1 and v_l <= v_max + 0.0001)))
+		if not (in_u and in_v):
+			continue
+
+		var spec: Dictionary = _get_landmark_asset_spec(poi["name"])
+		if spec.is_empty():
+			continue
+		var l_pos: Vector3 = biome_mgr.get_planet_surface_pos(p_dir)
+		out.append({
+			"name": poi["name"],
+			"path": spec["path"],
+			"pos": l_pos,
+			"dir": p_dir,
+			"col_rad": spec["col_rad"],
+			"col_h": spec["col_h"]
+		})
+	return out
+
+# ==============================================================================
+# MAIN DENSE ECOLOGICAL POPULATION PIPELINE
+# ==============================================================================
+
+static func build_vegetation_data_spherical(
+	f_idx: int,
+	cx: int,
+	cy: int,
+	c_per_face: int,
+	biome_mgr: BiomeManagerClass,
+	chunk_verts: PackedVector3Array,
+	chunk_normals: PackedVector3Array,
+	subs: int,
+	skip_landmarks: bool = false
+) -> Dictionary:
+	var tree_colliders: Array = []
+	var rock_colliders: Array = []
+
+	var jungle_trees: Array[Transform3D] = []
+	var palms: Array[Transform3D] = []
+	var palms_bend: Array[Transform3D] = []
+	var bushes_jungle: Array[Transform3D] = []
+	var ferns: Array[Transform3D] = []
+	var flower_meadows: Array[Transform3D] = []
+	var clovers: Array[Transform3D] = []
+	var mushrooms: Array[Transform3D] = []
+	var moss_rocks: Array[Transform3D] = []
+	var water_lilies: Array[Transform3D] = []
+	var fallen_logs: Array[Transform3D] = []
+	var tree_stumps: Array[Transform3D] = []
+
+	var pines: Array[Transform3D] = []
+	var pines_sketchfab: Array[Transform3D] = []
+	var pines_detailed: Array[Transform3D] = []
+	var pines_round: Array[Transform3D] = []
+	var snowy_pines: Array[Transform3D] = []
+	var birches: Array[Transform3D] = []
+	var mtn_rocks: Array[Transform3D] = []
+	var scree_boulders: Array[Transform3D] = []
+	var cairns: Array[Transform3D] = []
+
+	var ice_spires: Array[Transform3D] = []
+	var ice_boulders: Array[Transform3D] = []
+	var crystals: Array[Transform3D] = []
+	var frost_grasses: Array[Transform3D] = []
+	var snowdrops: Array[Transform3D] = []
+	var coastal_cliffs: Array[Transform3D] = []
+
+	var savanna_plateaus: Array[Transform3D] = []
+	var autumn_oaks: Array[Transform3D] = []
+	var desert_cacti: Array[Transform3D] = []
+	var cactus_clusters: Array[Transform3D] = []
+	var succulents: Array[Transform3D] = []
+	var thornbushes: Array[Transform3D] = []
+	var canyon_rocks: Array[Transform3D] = []
+	var desert_boulders: Array[Transform3D] = []
+	var desert_spires: Array[Transform3D] = []
+	var camp_tents: Array[Transform3D] = []
+	var camp_fences: Array[Transform3D] = []
+	var campfires: Array[Transform3D] = []
+
+	var ruin_obelisks: Array[Transform3D] = []
+	var ruin_columns: Array[Transform3D] = []
+	var ruin_stone_arches: Array[Transform3D] = []
+
+	var grass_transforms: Array[Transform3D] = []
+	var grass_colors: Array[Color] = []
+
+	var landmarks: Array[Dictionary] = []
+	if not skip_landmarks:
+		landmarks = get_chunk_landmarks_spherical(f_idx, cx, cy, c_per_face, biome_mgr)
+
+	var c_noise: FastNoiseLite = _get_cluster_noise()
+	var grid_res: int = 26 # ~11.3m ecological slot spacing on 295m chunk (676 slots)
+
+	for gy in range(grid_res):
+		for gx in range(grid_res):
+			var seed_u: float = (float(gx) + 0.5) / float(grid_res)
+			var seed_v: float = (float(gy) + 0.5) / float(grid_res)
+			var cell_hash: float = _hash3(float(f_idx * 100 + cx * 31 + gx), float(cy * 37 + gy), 7.13)
+			var j_u: float = clampf(seed_u + (cell_hash - 0.5) * (0.75 / float(grid_res)), 0.01, 0.99)
+			var j_v: float = clampf(seed_v + (fmod(cell_hash * 17.3, 1.0) - 0.5) * (0.75 / float(grid_res)), 0.01, 0.99)
+
+			var sample: Dictionary = _sample_spherical_chunk(j_u, j_v, chunk_verts, chunk_normals, subs)
+			var pos: Vector3 = sample["pos"]
+			var norm: Vector3 = sample["normal"]
+			var sphere_dir: Vector3 = pos.normalized()
+			var elev: float = pos.length() - BiomeManagerClass.PLANET_RADIUS
+
+			var rot_y: float = fmod(cell_hash * 29.7, 1.0) * TAU
+			var scale_var: float = 0.80 + fmod(cell_hash * 43.1, 0.48)
+
+			# Water lilies in calm shallow tropical water / river lagoons
+			if elev >= BiomeManagerClass.WATER_LEVEL - 0.35 and elev <= BiomeManagerClass.WATER_LEVEL + 0.15:
+				var w_water: Dictionary = biome_mgr.get_biome_weights_3d(sphere_dir, elev)
+				if w_water["jungle"] > 0.38 and fmod(cell_hash * 59.0, 1.0) > 0.62:
+					var wl_pos: Vector3 = sphere_dir * (BiomeManagerClass.PLANET_RADIUS + BiomeManagerClass.WATER_LEVEL + 0.04)
+					var b_wl: Basis = _align_basis_to(sphere_dir, rot_y).scaled(Vector3.ONE * scale_var * 1.15)
+					water_lilies.append(Transform3D(b_wl, wl_pos))
+				continue
+
+			# Skip underwater floor
+			if elev < BiomeManagerClass.WATER_LEVEL + 0.18:
+				continue
+
+			var slope: float = norm.dot(sphere_dir)
+			if slope <= 0.60:
+				continue
+
+			# Keep landmark turnaround plazas clear; place ruin pillars near Step Pyramid perimeter
+			var near_lmark_clear: bool = false
+			var near_pyramid_rim: bool = false
+			for poi in BiomeManagerClass.PLANET_LANDMARKS:
+				var p_dir: Vector3 = (poi["dir"] as Vector3).normalized()
+				var ang: float = sphere_dir.angle_to(p_dir)
+				var clear_ang: float = float(poi["radius_rad"]) + 0.006
+				if ang < clear_ang:
+					near_lmark_clear = true
+					break
+				if "Pyramid" in poi["name"] and ang < clear_ang + 0.008 and ang >= clear_ang:
+					near_pyramid_rim = true
+			if near_lmark_clear:
+				continue
+
+			if near_pyramid_rim and slope > 0.88 and fmod(cell_hash * 71.0, 1.0) > 0.72:
+				var r_roll: float = fmod(cell_hash * 19.0, 1.0)
+				if r_roll < 0.28:
+					ruin_stone_arches.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.25))
+					rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.6 * scale_var})
+				elif r_roll < 0.64:
+					ruin_obelisks.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.15))
+				else:
+					ruin_columns.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.15))
+				continue
+
+			var weights: Dictionary = biome_mgr.get_biome_weights_3d(sphere_dir, elev)
+			var river_f: float = biome_mgr.get_river_factor_3d(sphere_dir)
+			var moist: float = biome_mgr.get_moisture_3d(sphere_dir)
+			var clus: float = c_noise.get_noise_3dv(pos) * 0.5 + 0.5 # [0..1] grove/meadow clustering
+			var sub_rand: float = fmod(cell_hash * 41.0, 1.0)
+			var slot_roll: float = fmod(cell_hash * 13.7, 1.0)
+
+			var is_shoreline: bool = (elev < BiomeManagerClass.WATER_LEVEL + 3.2) or (river_f > 0.25 and elev < BiomeManagerClass.WATER_LEVEL + 5.5)
+
+			# Wind-swaying low-poly grass carpet across fertile land below snowline
+			if weights["glacier"] < 0.48 and elev < 66.0 and slope > 0.78:
+				if slot_roll > 0.22 and (weights["jungle"] > 0.25 or moist > -0.25):
+					var g_scale: float = 0.82 + fmod(cell_hash * 17.0, 0.46)
+					var b_grass: Basis = _align_basis_to(norm, rot_y + PI * 0.25).scaled(Vector3.ONE * g_scale)
+					grass_transforms.append(Transform3D(b_grass, pos - sphere_dir * 0.04))
+					grass_colors.append(Color(weights["jungle"], weights["mountain"], weights["glacier"], weights["foothills"]))
+
+			# Dispatch by dominant biome
+			if weights["glacier"] >= weights["mountain"] and weights["glacier"] >= weights["jungle"] and weights["glacier"] >= weights["foothills"]:
+				_spawn_glacier_slot(cell_hash, slot_roll, sub_rand, slope, elev, is_shoreline,
+					sphere_dir, norm, pos, rot_y, scale_var, rock_colliders,
+					ice_spires, ice_boulders, crystals, coastal_cliffs, frost_grasses, snowdrops)
+			elif weights["mountain"] >= weights["jungle"] and weights["mountain"] >= weights["foothills"]:
+				_spawn_alpine_slot(cell_hash, slot_roll, sub_rand, clus, slope, elev, is_shoreline,
+					sphere_dir, norm, pos, rot_y, scale_var, tree_colliders, rock_colliders,
+					pines, pines_sketchfab, pines_detailed, pines_round, snowy_pines, birches, mtn_rocks, scree_boulders,
+					cairns, flower_meadows, ferns, fallen_logs, tree_stumps)
+			elif weights["jungle"] >= weights["foothills"]:
+				_spawn_jungle_slot(cell_hash, slot_roll, sub_rand, clus, slope, is_shoreline, river_f,
+					sphere_dir, norm, pos, rot_y, scale_var, tree_colliders, rock_colliders,
+					jungle_trees, palms, palms_bend, bushes_jungle, ferns, flower_meadows, clovers,
+					mushrooms, moss_rocks, coastal_cliffs, fallen_logs, tree_stumps)
+			else:
+				_spawn_foothills_slot(cell_hash, slot_roll, sub_rand, clus, slope, moist, is_shoreline,
+					sphere_dir, norm, pos, rot_y, scale_var, tree_colliders, rock_colliders,
+					savanna_plateaus, autumn_oaks, birches, palms_bend, desert_cacti, cactus_clusters, succulents, thornbushes,
+					canyon_rocks, desert_boulders, desert_spires, coastal_cliffs, flower_meadows, ruin_stone_arches,
+					camp_tents, camp_fences, campfires)
+
+	return {
+		"culled": false,
+		"landmarks": landmarks,
+		"multimeshes": {
+			"jungle_giant": jungle_trees,
+			"palm": palms,
+			"palm_bend": palms_bend,
+			"bush_jungle": bushes_jungle,
+			"pine": pines,
+			"pine_sketchfab": pines_sketchfab,
+			"pine_detailed": pines_detailed,
+			"pine_round": pines_round,
+			"snowy_pine": snowy_pines,
+			"birch": birches,
+			"savanna_plateau": savanna_plateaus,
+			"autumn_oak": autumn_oaks,
+			"ice_spire": ice_spires,
+			"mossy_rock": moss_rocks,
+			"mountain_rock": mtn_rocks,
+			"scree_boulder": scree_boulders,
+			"cairn": cairns,
+			"ice_boulder": ice_boulders,
+			"coastal_cliff": coastal_cliffs,
+			"desert_cactus": desert_cacti,
+			"cactus_cluster": cactus_clusters,
+			"canyon_rock": canyon_rocks,
+			"desert_boulder": desert_boulders,
+			"desert_spire": desert_spires,
+			"camp_tent": camp_tents,
+			"camp_fence": camp_fences,
+			"campfire": campfires,
+			"fern": ferns,
+			"flower_meadow": flower_meadows,
+			"clover": clovers,
+			"mushrooms": mushrooms,
+			"fallen_log": fallen_logs,
+			"tree_stump": tree_stumps,
+			"water_lily": water_lilies,
+			"glacier_crystal": crystals,
+			"frost_grass": frost_grasses,
+			"snowdrops": snowdrops,
+			"desert_succulent": succulents,
+			"savanna_thornbush": thornbushes,
+			"ruin_obelisk": ruin_obelisks,
+			"ruin_column": ruin_columns,
+			"ruin_stone_arch": ruin_stone_arches
+		},
+		"grass_transforms": grass_transforms,
+		"grass_colors": grass_colors,
+		"tree_colliders": tree_colliders,
+		"rock_colliders": rock_colliders,
+		"is_near_player": true
+	}
+
+# ==============================================================================
+# BIOME SLOT PLACEMENT LOGIC
+# ==============================================================================
+
+static func _spawn_jungle_slot(
+	cell_hash: float, slot_roll: float, sub_rand: float, clus: float, slope: float,
+	is_shoreline: bool, river_f: float,
+	sphere_dir: Vector3, norm: Vector3, pos: Vector3, rot_y: float, scale_var: float,
+	tree_colliders: Array, rock_colliders: Array,
+	jungle_trees: Array[Transform3D], palms: Array[Transform3D], palms_bend: Array[Transform3D],
+	bushes_jungle: Array[Transform3D], ferns: Array[Transform3D], flower_meadows: Array[Transform3D],
+	clovers: Array[Transform3D], mushrooms: Array[Transform3D], moss_rocks: Array[Transform3D],
+	coastal_cliffs: Array[Transform3D], fallen_logs: Array[Transform3D], tree_stumps: Array[Transform3D]
+) -> void:
+	# Steep river/coastal bluffs get mossy rocks & coastal cliffs
+	if slope <= 0.84:
+		if slot_roll > 0.45:
+			if slope <= 0.74 and sub_rand < 0.45:
+				var tr := _make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.95, 0.65)
+				coastal_cliffs.append(tr)
+				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.6 * scale_var})
+			else:
+				var tr := _make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.25)
+				moss_rocks.append(tr)
+				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.1 * scale_var})
+		return
+
+	# Shoreline / riverbanks: palm groves, mossy boulders, ferns, logs
+	if is_shoreline:
+		if slot_roll > 0.72:
+			if sub_rand < 0.55:
+				var tr := _make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.30)
+				palms_bend.append(tr)
+				tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.45 * scale_var, "height": 7.0})
+			else:
+				var tr := _make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.30)
+				palms.append(tr)
+				tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.45 * scale_var, "height": 8.0})
+		elif slot_roll > 0.45:
+			if sub_rand < 0.35:
+				moss_rocks.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.95, 0.25))
+			elif sub_rand < 0.70:
+				ferns.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.48, 0.05))
+			else:
+				fallen_logs.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.85, 0.12))
+		return
+
+	# Rainforest groves (guided by cluster noise) vs open flower glades
+	if clus > 0.44 and slot_roll > 0.74:
+		if sub_rand < 0.58:
+			var tr := _make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.40)
+			jungle_trees.append(tr)
+			tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.1 * scale_var, "height": 9.0})
+		elif sub_rand < 0.85:
+			var tr := _make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.30)
+			palms.append(tr)
+			tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.45 * scale_var, "height": 7.5})
+		else:
+			var tr := _make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.30)
+			palms_bend.append(tr)
+			tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.45 * scale_var, "height": 6.5})
+	elif slot_roll > 0.36:
+		# Dense tropical understory flora
+		if sub_rand < 0.24:
+			bushes_jungle.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.82, 0.10))
+		elif sub_rand < 0.46:
+			ferns.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.48, 0.05))
+		elif sub_rand < 0.66:
+			flower_meadows.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.85, 0.06))
+		elif sub_rand < 0.82:
+			clovers.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.90, 0.04))
+		elif sub_rand < 0.91:
+			mushrooms.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.85, 0.04))
+		elif fmod(cell_hash * 89.0, 1.0) < 0.5:
+			tree_stumps.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.10))
+		else:
+			fallen_logs.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.90, 0.14))
+
+static func _spawn_alpine_slot(
+	cell_hash: float, slot_roll: float, sub_rand: float, clus: float, slope: float, elev: float,
+	is_shoreline: bool,
+	sphere_dir: Vector3, norm: Vector3, pos: Vector3, rot_y: float, scale_var: float,
+	tree_colliders: Array, rock_colliders: Array,
+	pines: Array[Transform3D], pines_sketchfab: Array[Transform3D], pines_detailed: Array[Transform3D], pines_round: Array[Transform3D],
+	snowy_pines: Array[Transform3D], birches: Array[Transform3D],
+	mtn_rocks: Array[Transform3D], scree_boulders: Array[Transform3D], cairns: Array[Transform3D],
+	flower_meadows: Array[Transform3D], ferns: Array[Transform3D],
+	fallen_logs: Array[Transform3D], tree_stumps: Array[Transform3D]
+) -> void:
+	var is_high_snow: bool = (elev > 58.0)
+
+	# Steep mountain slopes -> granite cliffs & scree boulders
+	if slope <= 0.83:
+		if slot_roll > 0.42:
+			if slope <= 0.74 and sub_rand < 0.50:
+				mtn_rocks.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.75))
+				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.6 * scale_var})
+			else:
+				scree_boulders.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.35))
+				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.2 * scale_var})
+		return
+
+	# Navigation cairns on high alpine passes
+	if is_high_snow and slot_roll > 0.92 and sub_rand < 0.45:
+		cairns.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.55, 0.12))
+		rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.6 * scale_var})
+		return
+
+	# Forested timberline (below 78m)
+	if elev < 78.0 and clus > 0.36 and slot_roll > 0.70:
+		if is_high_snow:
+			snowy_pines.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.35))
+			tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.55 * scale_var, "height": 7.5})
+		elif sub_rand < 0.28:
+			pines_detailed.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.35))
+			tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.55 * scale_var, "height": 7.5})
+		elif sub_rand < 0.52:
+			pines.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.35))
+			tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.55 * scale_var, "height": 7.5})
+		elif sub_rand < 0.68:
+			pines_sketchfab.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.35))
+			tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.55 * scale_var, "height": 7.0})
+		elif sub_rand < 0.84:
+			pines_round.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.35))
+			tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.55 * scale_var, "height": 6.5})
+		else:
+			birches.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.30))
+			tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.45 * scale_var, "height": 6.0})
+	elif slot_roll > 0.45:
+		if is_high_snow:
+			scree_boulders.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.85, 0.35))
+		elif sub_rand < 0.42:
+			flower_meadows.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.78, 0.06))
+		elif sub_rand < 0.72:
+			ferns.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.45, 0.05))
+		elif sub_rand < 0.88:
+			tree_stumps.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.95, 0.10))
+		else:
+			fallen_logs.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.90, 0.12))
+
+static func _spawn_glacier_slot(
+	cell_hash: float, slot_roll: float, sub_rand: float, slope: float, elev: float,
+	is_shoreline: bool,
+	sphere_dir: Vector3, norm: Vector3, pos: Vector3, rot_y: float, scale_var: float,
+	rock_colliders: Array,
+	ice_spires: Array[Transform3D], ice_boulders: Array[Transform3D], crystals: Array[Transform3D],
+	coastal_cliffs: Array[Transform3D], frost_grasses: Array[Transform3D], snowdrops: Array[Transform3D]
+) -> void:
+	if slope <= 0.82:
+		if slot_roll > 0.42:
+			if is_shoreline and sub_rand < 0.45:
+				coastal_cliffs.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.95, 0.60))
+				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.6 * scale_var})
+			elif sub_rand < 0.65:
+				ice_boulders.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.42))
+				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.5 * scale_var})
+			else:
+				ice_spires.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.90, 0.55))
+				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.3 * scale_var})
+		return
+
+	if slot_roll > 0.72:
+		if sub_rand < 0.34:
+			ice_spires.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.95, 0.50))
+			rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.3 * scale_var})
+		elif sub_rand < 0.72:
+			ice_boulders.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.95, 0.40))
+			rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.4 * scale_var})
+		else:
+			crystals.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.90, 0.22))
+	elif slot_roll > 0.44:
+		if sub_rand < 0.52:
+			frost_grasses.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.90, 0.05))
+		elif sub_rand < 0.82:
+			snowdrops.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.95, 0.04))
+		else:
+			crystals.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.70, 0.20))
+
+static func _spawn_foothills_slot(
+	cell_hash: float, slot_roll: float, sub_rand: float, clus: float, slope: float, moist: float,
+	is_shoreline: bool,
+	sphere_dir: Vector3, norm: Vector3, pos: Vector3, rot_y: float, scale_var: float,
+	tree_colliders: Array, rock_colliders: Array,
+	savanna_plateaus: Array[Transform3D], autumn_oaks: Array[Transform3D], birches: Array[Transform3D],
+	palms_bend: Array[Transform3D], desert_cacti: Array[Transform3D], cactus_clusters: Array[Transform3D], succulents: Array[Transform3D],
+	thornbushes: Array[Transform3D], canyon_rocks: Array[Transform3D], desert_boulders: Array[Transform3D], desert_spires: Array[Transform3D],
+	coastal_cliffs: Array[Transform3D], flower_meadows: Array[Transform3D], ruin_stone_arches: Array[Transform3D],
+	camp_tents: Array[Transform3D], camp_fences: Array[Transform3D], campfires: Array[Transform3D]
+) -> void:
+	var is_arid: bool = (moist < -0.10)
+
+	# Canyon slopes & mesa rims -> stratified sandstone cliffs, desert spires & boulders
+	if slope <= 0.83:
+		if slot_roll > 0.44:
+			if is_shoreline and sub_rand < 0.45:
+				coastal_cliffs.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.95, 0.65))
+				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.6 * scale_var})
+			elif sub_rand < 0.42:
+				canyon_rocks.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.92, 0.72))
+				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.6 * scale_var})
+			elif sub_rand < 0.68:
+				desert_spires.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.90, 0.60))
+				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.5 * scale_var})
+			else:
+				desert_boulders.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.35))
+				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.2 * scale_var})
+		return
+
+	# Occasional explorer bivouac or weathered ruin arch on flat scenic overlook
+	if slope > 0.95 and fmod(cell_hash * 97.3, 1.0) > 0.985:
+		if sub_rand < 0.32:
+			ruin_stone_arches.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.25))
+			rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.6 * scale_var})
+			return
+		camp_tents.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, 1.0, 1.0, 0.08))
+		var tangent: Vector3 = _align_basis_to(sphere_dir, rot_y).x * 2.6
+		campfires.append(_make_rock_transform(sphere_dir, norm, pos + tangent, rot_y, 1.0, 1.0, 0.05))
+		camp_fences.append(_make_rock_transform(sphere_dir, norm, pos - tangent * 1.1, rot_y + 0.5, 1.0, 1.0, 0.05))
+		return
+
+	if is_shoreline:
+		if slot_roll > 0.75:
+			palms_bend.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.28))
+			tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.45 * scale_var, "height": 7.0})
+		elif slot_roll > 0.45:
+			desert_boulders.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.9, 0.32))
+		return
+
+	# Trees: Savanna flat-top plateau trees, autumn oaks, birches
+	if clus > 0.42 and slot_roll > 0.79:
+		if is_arid or sub_rand < 0.45:
+			savanna_plateaus.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.30))
+			tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.55 * scale_var, "height": 7.0})
+		elif sub_rand < 0.78:
+			autumn_oaks.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.30))
+			tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.55 * scale_var, "height": 7.0})
+		else:
+			birches.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.30))
+			tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.45 * scale_var, "height": 6.5})
+	elif slot_roll > 0.42:
+		if is_arid:
+			if sub_rand < 0.28:
+				desert_cacti.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.10, 0.12))
+			elif sub_rand < 0.50:
+				cactus_clusters.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.05, 0.10))
+			elif sub_rand < 0.72:
+				succulents.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.80, 0.05))
+			elif sub_rand < 0.90:
+				thornbushes.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.88, 0.08))
+			else:
+				desert_boulders.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.85, 0.30))
+		else:
+			if sub_rand < 0.42:
+				flower_meadows.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.82, 0.06))
+			elif sub_rand < 0.75:
+				thornbushes.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.80, 0.08))
+			else:
+				succulents.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.72, 0.05))
+
+# ==============================================================================
+# MULTIMESH CONFIG & APPLICATION
+# ==============================================================================
+
+static func _get_mesh_config(key: String) -> Dictionary:
+	match key:
+		"jungle_giant": return {"mesh": mesh_jungle_giant, "cull": 320.0, "shadow": true}
+		"palm": return {"mesh": mesh_palm, "cull": 280.0, "shadow": true}
+		"palm_bend": return {"mesh": mesh_palm_bend, "cull": 280.0, "shadow": true}
+		"pine": return {"mesh": mesh_pine, "cull": 320.0, "shadow": true}
+		"pine_sketchfab": return {"mesh": mesh_pine_sketchfab, "cull": 300.0, "shadow": true}
+		"pine_detailed": return {"mesh": mesh_pine_detailed, "cull": 320.0, "shadow": true}
+		"pine_round": return {"mesh": mesh_pine_round, "cull": 280.0, "shadow": true}
+		"snowy_pine": return {"mesh": mesh_snowy_pine, "cull": 320.0, "shadow": true}
+		"birch": return {"mesh": mesh_birch, "cull": 270.0, "shadow": true}
+		"savanna_plateau": return {"mesh": mesh_savanna_plateau, "cull": 300.0, "shadow": true}
+		"autumn_oak": return {"mesh": mesh_autumn_oak, "cull": 300.0, "shadow": true}
+		"ice_spire": return {"mesh": mesh_ice_spire, "cull": 280.0, "shadow": true}
+		"mossy_rock": return {"mesh": mesh_mossy_rock, "cull": 160.0, "shadow": true}
+		"mountain_rock": return {"mesh": mesh_mountain_rock, "cull": 200.0, "shadow": true}
+		"scree_boulder": return {"mesh": mesh_scree_boulder, "cull": 160.0, "shadow": true}
+		"cairn": return {"mesh": mesh_cairn, "cull": 140.0, "shadow": true}
+		"ice_boulder": return {"mesh": mesh_ice_boulder, "cull": 180.0, "shadow": true}
+		"coastal_cliff": return {"mesh": mesh_coastal_cliff, "cull": 210.0, "shadow": true}
+		"desert_cactus": return {"mesh": mesh_desert_cactus, "cull": 160.0, "shadow": true}
+		"cactus_cluster": return {"mesh": mesh_cactus_cluster, "cull": 140.0, "shadow": true}
+		"canyon_rock": return {"mesh": mesh_canyon_rock, "cull": 200.0, "shadow": true}
+		"desert_boulder": return {"mesh": mesh_desert_boulder, "cull": 160.0, "shadow": true}
+		"desert_spire": return {"mesh": mesh_desert_spire, "cull": 220.0, "shadow": true}
+		"camp_tent": return {"mesh": mesh_camp_tent, "cull": 180.0, "shadow": true}
+		"camp_fence": return {"mesh": mesh_camp_fence, "cull": 150.0, "shadow": true}
+		"campfire": return {"mesh": mesh_campfire, "cull": 140.0, "shadow": false}
+		"ruin_obelisk": return {"mesh": mesh_ruin_obelisk, "cull": 220.0, "shadow": true}
+		"ruin_column": return {"mesh": mesh_ruin_column, "cull": 200.0, "shadow": true}
+		"ruin_stone_arch": return {"mesh": mesh_ruin_stone_arch, "cull": 240.0, "shadow": true}
+		"bush_jungle": return {"mesh": mesh_bush_jungle, "cull": 95.0, "shadow": false}
+		"fern": return {"mesh": mesh_fern, "cull": 85.0, "shadow": false}
+		"flower_meadow": return {"mesh": mesh_flower_meadow, "cull": 80.0, "shadow": false}
+		"clover": return {"mesh": mesh_clover, "cull": 75.0, "shadow": false}
+		"mushrooms": return {"mesh": mesh_mushrooms, "cull": 70.0, "shadow": false}
+		"fallen_log": return {"mesh": mesh_fallen_log, "cull": 110.0, "shadow": false}
+		"tree_stump": return {"mesh": mesh_tree_stump, "cull": 100.0, "shadow": false}
+		"water_lily": return {"mesh": mesh_water_lily, "cull": 85.0, "shadow": false}
+		"glacier_crystal": return {"mesh": mesh_glacier_crystal, "cull": 110.0, "shadow": false}
+		"frost_grass": return {"mesh": mesh_frost_grass, "cull": 85.0, "shadow": false}
+		"snowdrops": return {"mesh": mesh_snowdrops, "cull": 80.0, "shadow": false}
+		"desert_succulent": return {"mesh": mesh_desert_succulent, "cull": 85.0, "shadow": false}
+		"savanna_thornbush": return {"mesh": mesh_savanna_thornbush, "cull": 100.0, "shadow": false}
+	return {}
+
+func apply_vegetation_data(data: Dictionary, _biome_mgr: BiomeManagerClass = null) -> void:
+	_load_meshes()
+	if data.is_empty():
+		return
+
+	# Instantiate landmarks only if not already instantiated on this chunk
+	if landmark_instances.is_empty():
+		var lmarks: Array = data.get("landmarks", [])
+		for lmark_data in lmarks:
+			_instantiate_landmark(lmark_data)
+
+	if data.get("culled", false):
+		return
+
+	clear_scatter_only()
+
+	var is_near_player: bool = data.get("is_near_player", true)
+	if is_near_player and not collision_body:
+		collision_body = StaticBody3D.new()
+		collision_body.name = "VegetationColliders"
+		add_child(collision_body)
+
+	if collision_body:
+		var tree_cols: Array = data.get("tree_colliders", [])
+		for tc in tree_cols:
+			_add_tree_collider(tc["pos"], tc.get("dir", tc["pos"].normalized()), tc["radius"], tc["height"])
+		var rock_cols: Array = data.get("rock_colliders", [])
+		for rc in rock_cols:
+			_add_rock_collider(rc["pos"], rc.get("dir", rc["pos"].normalized()), rc["radius"])
+
+	var mm_dict: Dictionary = data.get("multimeshes", {})
+	for key in mm_dict.keys():
+		var xforms: Array = mm_dict[key]
+		if xforms.is_empty():
+			continue
+		var cfg = _get_mesh_config(key)
+		if cfg.get("mesh"):
+			var typed_xforms: Array[Transform3D] = []
+			for xf in xforms:
+				typed_xforms.append(xf)
+			_build_multimesh(cfg["mesh"], typed_xforms, cfg["cull"], cfg["shadow"])
+
+	var raw_grass_xforms: Array = data.get("grass_transforms", [])
+	var raw_grass_colors: Array = data.get("grass_colors", [])
+	if not raw_grass_xforms.is_empty():
+		var typed_gxforms: Array[Transform3D] = []
+		for gx in raw_grass_xforms:
+			typed_gxforms.append(gx)
+		var typed_gcolors: Array[Color] = []
+		for gc in raw_grass_colors:
+			typed_gcolors.append(gc)
+		_build_multimesh_with_colors(mesh_grass_clump, typed_gxforms, typed_gcolors, 95.0)
+
+func _instantiate_landmark(lmark_data: Dictionary) -> void:
+	var path: String = lmark_data.get("path", "")
+	if path == "":
+		return
+	var scn: PackedScene = landmark_scenes.get(path)
+	if not scn and ResourceLoader.exists(path):
+		scn = load(path)
+		landmark_scenes[path] = scn
+	if not scn:
+		return
+
+	var inst: Node3D = scn.instantiate()
+	_sanitize_scene_materials(inst)
+	var p_dir: Vector3 = (lmark_data.get("dir", Vector3.UP) as Vector3).normalized()
+	var pos: Vector3 = lmark_data["pos"]
+	var l_basis: Basis = _align_basis_to(p_dir, 0.0)
+
+	if "crashed_plane" in path:
+		pos += p_dir * 0.58
+
+	inst.transform = Transform3D(l_basis, pos)
+	add_child(inst)
+	landmark_instances.append(inst)
+
+	var col_rad: float = lmark_data.get("col_rad", 3.0)
+	var col_h: float = lmark_data.get("col_h", 6.0)
+	var l_body := StaticBody3D.new()
+	l_body.name = "LandmarkCollider"
+	var c_shape := CollisionShape3D.new()
+	var cyl := CylinderShape3D.new()
+	cyl.radius = col_rad
+	cyl.height = col_h
+	c_shape.shape = cyl
+	c_shape.transform = Transform3D(l_basis, pos + p_dir * (col_h * 0.5))
+	l_body.add_child(c_shape)
+	add_child(l_body)
+	landmark_instances.append(l_body)
+
+func _build_multimesh(mesh: Mesh, transforms: Array[Transform3D], cull_distance: float = 250.0, cast_shadows: bool = true) -> void:
+	if not mesh or transforms.is_empty():
+		return
+
+	var mm: MultiMesh = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.instance_count = transforms.size()
+	mm.mesh = mesh
+
+	for i in range(transforms.size()):
+		mm.set_instance_transform(i, transforms[i])
+
+	var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.visibility_range_end = cull_distance
+	mmi.visibility_range_end_margin = 12.0
+	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	add_child(mmi)
+	multimesh_instances.append(mmi)
+
+func _build_multimesh_with_colors(mesh: Mesh, transforms: Array[Transform3D], colors: Array[Color], cull_distance: float = 95.0) -> void:
+	if not mesh or transforms.is_empty():
+		return
+
+	var mm: MultiMesh = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.instance_count = transforms.size()
+	mm.mesh = mesh
+
+	for i in range(transforms.size()):
+		mm.set_instance_transform(i, transforms[i])
+		if i < colors.size():
+			mm.set_instance_color(i, colors[i])
+
+	var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.visibility_range_end = cull_distance
+	mmi.visibility_range_end_margin = 10.0
+	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	add_child(mmi)
+	multimesh_instances.append(mmi)
+
+func _add_tree_collider(pos: Vector3, sphere_dir: Vector3, radius: float, height: float) -> void:
+	if not collision_body:
+		return
+	var col: CollisionShape3D = CollisionShape3D.new()
+	var cyl: CylinderShape3D = CylinderShape3D.new()
+	cyl.radius = clampf(radius * 0.50, 0.30, 0.65)
+	cyl.height = height
+	col.shape = cyl
+	col.transform = Transform3D(_align_basis_to(sphere_dir, 0.0), pos + sphere_dir * (height * 0.5))
+	collision_body.add_child(col)
+
+func _add_rock_collider(pos: Vector3, sphere_dir: Vector3, radius: float) -> void:
+	if not collision_body:
+		return
+	var col: CollisionShape3D = CollisionShape3D.new()
+	var sphere: SphereShape3D = SphereShape3D.new()
+	sphere.radius = clampf(radius * 0.58, 0.38, 0.90)
+	col.shape = sphere
+	col.transform.origin = pos + sphere_dir * (sphere.radius * 0.38)
+	collision_body.add_child(col)

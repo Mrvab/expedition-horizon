@@ -1,0 +1,486 @@
+class_name MainGame
+extends Node3D
+
+## MainGame
+## Coordinates the continuous open world streaming, vehicle physics,
+## dynamic day/night atmosphere, weather systems, procedural audio synthesis,
+## topographic survey map, and Expedition Horizon HUD across a massive
+## spherical planet (R=3000m) with rolling hills and alpine mountain massifs.
+
+const WorldStreamerClass = preload("res://scripts/world/world_streamer.gd")
+const VehicleControllerClass = preload("res://scripts/vehicles/vehicle_controller.gd")
+const VehicleCameraClass = preload("res://scripts/vehicles/vehicle_camera.gd")
+const PlayerCharacterClass = preload("res://scripts/player/player_character.gd")
+const ZombieManagerClass = preload("res://scripts/enemies/zombie_manager.gd")
+const WeaponFXClass = preload("res://scripts/weapons/weapon_fx.gd")
+const DayNightCycleClass = preload("res://scripts/systems/day_night_cycle.gd")
+const WeatherSystemClass = preload("res://scripts/systems/weather_system.gd")
+const AudioManagerClass = preload("res://scripts/systems/audio_manager.gd")
+const GameHUDClass = preload("res://scripts/ui/hud.gd")
+const ExpeditionMapClass = preload("res://scripts/ui/expedition_map.gd")
+const PerformanceMonitorClass = preload("res://scripts/systems/performance_monitor.gd")
+const VegetationSpawnerClass = preload("res://scripts/world/vegetation_spawner.gd")
+const TerrainChunkClass = preload("res://scripts/world/terrain_chunk.gd")
+
+const PLAYER_SCENE: PackedScene = preload("res://scenes/player/player_character.tscn")
+const VEHICLE_ENTER_DISTANCE: float = 4.8
+const ENGINE_PROFILES: Array[String] = ["firebird", "charger", "shelby"]
+
+var vehicle_scenes: Array[PackedScene] = [
+	preload("res://scenes/vehicles/firebird_trans_am_71.tscn"),
+	preload("res://scenes/vehicles/dodge_charger_69.tscn"),
+	preload("res://scenes/vehicles/shelby_gt500_67.tscn")
+]
+
+var current_vehicle_index: int = 0
+var active_vehicle: VehicleControllerClass
+var player_character: PlayerCharacterClass
+var zombie_manager: ZombieManagerClass
+var weapon_fx: WeaponFXClass
+var is_on_foot: bool = true
+var world_streamer: WorldStreamerClass
+var day_night: DayNightCycleClass
+var weather_system: WeatherSystemClass
+var vehicle_camera: VehicleCameraClass
+var audio_manager: AudioManagerClass
+var hud: GameHUDClass
+var expedition_map: ExpeditionMapClass
+var perf_monitor: PerformanceMonitorClass
+
+func _ready() -> void:
+	print("Initializing Expedition Horizon: Planetary Wilderness Driving...")
+	_prewarm_shaders()
+	VegetationSpawnerClass.preload_assets()
+	ZombieManagerClass.preload_assets()
+	_setup_subsystems()
+	var spawn_pos: Vector3 = world_streamer.biome_manager.get_scenic_start_location()
+	var spawn_rot: Basis = world_streamer.biome_manager.get_scenic_start_rotation()
+	_spawn_vehicle(0, spawn_pos, Vector3.ZERO, spawn_rot)
+	_spawn_player_character(spawn_pos, spawn_rot)
+	_set_control_mode(true)
+	_initial_world_load()
+
+func _prewarm_shaders() -> void:
+	var dummy_holder: Node3D = Node3D.new()
+	dummy_holder.name = "ShaderPrewarmer"
+	dummy_holder.position = Vector3(0, -500, 0)
+	add_child(dummy_holder)
+
+	var quad_mesh: QuadMesh = QuadMesh.new()
+	quad_mesh.size = Vector2(0.1, 0.1)
+
+	var mats: Array[Material] = [
+		TerrainChunkClass._get_material(),
+		TerrainChunkClass._get_water_material(),
+		VegetationSpawnerClass.get_grass_material()
+	]
+
+	for mat in mats:
+		if mat:
+			var mi: MeshInstance3D = MeshInstance3D.new()
+			mi.mesh = quad_mesh
+			mi.material_override = mat
+			dummy_holder.add_child(mi)
+
+	for vfx_item in WeaponFXClass.get_prewarm_materials():
+		var vmi := MeshInstance3D.new()
+		vmi.mesh = vfx_item["mesh"]
+		vmi.material_override = vfx_item["mat"]
+		vmi.scale = Vector3.ONE * 0.05
+		dummy_holder.add_child(vmi)
+
+	var tree: SceneTree = get_tree()
+	if not tree:
+		if is_instance_valid(dummy_holder):
+			dummy_holder.queue_free()
+		return
+
+	tree.process_frame.connect(func():
+		var t: SceneTree = get_tree()
+		if t:
+			t.process_frame.connect(func():
+				if is_instance_valid(dummy_holder):
+					dummy_holder.queue_free()
+			, CONNECT_ONE_SHOT)
+		elif is_instance_valid(dummy_holder):
+			dummy_holder.queue_free()
+	, CONNECT_ONE_SHOT)
+
+func _setup_subsystems() -> void:
+	# 1. Day / Night & Sky Environment
+	day_night = DayNightCycleClass.new()
+	day_night.name = "DayNightCycle"
+	add_child(day_night)
+
+	# 2. Dynamic Weather System
+	weather_system = WeatherSystemClass.new()
+	weather_system.name = "WeatherSystem"
+	add_child(weather_system)
+
+	# 3. Continuous World Streamer
+	world_streamer = WorldStreamerClass.new()
+	world_streamer.name = "WorldStreamer"
+	add_child(world_streamer)
+
+	# 4. Procedural Audio Manager
+	audio_manager = AudioManagerClass.new()
+	audio_manager.name = "AudioManager"
+	add_child(audio_manager)
+
+	# 5. Dynamic Camera System
+	vehicle_camera = VehicleCameraClass.new()
+	vehicle_camera.name = "VehicleCamera"
+	add_child(vehicle_camera)
+
+	# 6. Expedition Horizon Driving & Telemetry HUD Overlay
+	hud = GameHUDClass.new()
+	hud.name = "GameHUD"
+	add_child(hud)
+
+	# 7. Cartographer's Topographic Survey Map
+	expedition_map = ExpeditionMapClass.new()
+	expedition_map.name = "ExpeditionMap"
+	add_child(expedition_map)
+
+	# 8. Real-Time Performance Diagnostic Telemetry
+	perf_monitor = PerformanceMonitorClass.new()
+	perf_monitor.name = "PerformanceMonitor"
+	add_child(perf_monitor)
+
+	# 9. Zombie Encounter & Streaming Coordinator
+	zombie_manager = ZombieManagerClass.new()
+	zombie_manager.name = "ZombieManager"
+	add_child(zombie_manager)
+
+	# 10. Weapon VFX & Explosive Rocket Simulation
+	weapon_fx = WeaponFXClass.new()
+	weapon_fx.name = "WeaponFX"
+	add_child(weapon_fx)
+
+	# Connect environmental signals
+	world_streamer.biome_changed.connect(_on_biome_changed)
+	day_night.time_changed.connect(_on_time_changed)
+	weather_system.weather_changed.connect(_on_weather_changed)
+	audio_manager.radio_station_changed.connect(_on_radio_station_changed)
+
+func _spawn_vehicle(index: int, pos: Vector3, preserved_vel: Vector3 = Vector3.ZERO, preserved_rot: Basis = Basis.IDENTITY) -> void:
+	if active_vehicle and is_instance_valid(active_vehicle):
+		active_vehicle.queue_free()
+
+	current_vehicle_index = index % vehicle_scenes.size()
+	var packed: PackedScene = vehicle_scenes[current_vehicle_index]
+	active_vehicle = packed.instantiate()
+	active_vehicle.name = "ActiveVehicle"
+	add_child(active_vehicle)
+
+	# Query spherical terrain height for ground placement
+	var dir: Vector3 = pos.normalized()
+	if dir == Vector3.ZERO:
+		dir = Vector3(0.35, 0.75, -0.55).normalized()
+	var surface_pos: Vector3 = world_streamer.biome_manager.get_planet_surface_pos(dir)
+	active_vehicle.global_position = surface_pos + dir * 1.5
+
+	if preserved_rot != Basis.IDENTITY:
+		active_vehicle.global_transform.basis = preserved_rot
+	else:
+		active_vehicle.align_to_surface_normal(dir)
+
+	active_vehicle.linear_velocity = preserved_vel
+	active_vehicle.set_biome_manager(world_streamer.biome_manager)
+	if active_vehicle.input_handler:
+		active_vehicle.input_handler.controls_enabled = not is_on_foot
+
+	var focus_target: Node3D = player_character if (is_on_foot and player_character and is_instance_valid(player_character)) else active_vehicle
+	_bind_subsystems_to_target(focus_target)
+	if zombie_manager:
+		zombie_manager.set_active_vehicle(active_vehicle)
+
+	if audio_manager:
+		var prof: String = ENGINE_PROFILES[current_vehicle_index] if current_vehicle_index < ENGINE_PROFILES.size() else "firebird"
+		audio_manager.set_vehicle_engine_profile(prof)
+		active_vehicle.vehicle_crashed.connect(func(impact_ms: float, crash_pos: Vector3):
+			if audio_manager:
+				audio_manager.play_vehicle_crash_sfx(impact_ms, crash_pos)
+		)
+		active_vehicle.vehicle_landed.connect(func(impact_spd: float, _air_t: float):
+			if audio_manager and not is_on_foot:
+				audio_manager.play_vehicle_land_sfx(impact_spd)
+		)
+
+	print("Spawned muscle car: ", active_vehicle.vehicle_name, " at ", active_vehicle.global_position)
+
+func _spawn_player_character(veh_pos: Vector3, veh_rot: Basis) -> void:
+	if player_character and is_instance_valid(player_character):
+		player_character.queue_free()
+
+	player_character = PLAYER_SCENE.instantiate() as PlayerCharacterClass
+	player_character.name = "PlayerCharacter"
+	add_child(player_character)
+
+	var p_up: Vector3 = veh_pos.normalized() if veh_pos.length_squared() > 1.0 else Vector3.UP
+	var left_dir: Vector3 = (-veh_rot.x).slide(p_up)
+	if left_dir.length_squared() < 0.001:
+		left_dir = Vector3.LEFT
+	else:
+		left_dir = left_dir.normalized()
+	var fwd_dir: Vector3 = (-veh_rot.z).slide(p_up)
+	if fwd_dir.length_squared() < 0.001:
+		fwd_dir = Vector3.FORWARD
+	else:
+		fwd_dir = fwd_dir.normalized()
+
+	var char_dir: Vector3 = (veh_pos + left_dir * 2.4 + fwd_dir * 0.4).normalized()
+	var char_surf: Vector3 = world_streamer.biome_manager.get_planet_surface_pos(char_dir)
+	player_character.global_position = char_surf + char_dir * 0.06
+	player_character.align_to_surface_normal(char_dir, fwd_dir)
+	player_character.set_biome_manager(world_streamer.biome_manager)
+	player_character.set_audio_manager(audio_manager)
+	player_character.set_weapon_fx(weapon_fx)
+	player_character.set_camera_ref(vehicle_camera)
+	player_character.set_hud(hud)
+	if zombie_manager:
+		player_character.set_zombie_manager(zombie_manager)
+		zombie_manager.set_context(
+			world_streamer.biome_manager,
+			player_character,
+			active_vehicle,
+			day_night,
+			audio_manager,
+			hud,
+			vehicle_camera
+		)
+	player_character.health_changed.connect(func(hp: float, max_hp: float):
+		if hud:
+			hud.update_health(hp, max_hp)
+	)
+	player_character.damaged.connect(func(_amt: float, hp: float, max_hp: float):
+		if hud:
+			hud.update_health(hp, max_hp)
+			hud.flash_damage()
+		if audio_manager:
+			audio_manager.play_player_hurt_sfx()
+		if vehicle_camera and "shake_trauma" in vehicle_camera:
+			vehicle_camera.shake_trauma = minf(vehicle_camera.shake_trauma + 0.35, 1.0)
+	)
+	player_character.player_downed.connect(_on_player_downed)
+	if audio_manager:
+		player_character.footstep_triggered.connect(func(is_running: bool):
+			if is_on_foot and audio_manager:
+				audio_manager.play_footstep(is_running, player_character.is_in_water, player_character.current_track_surface)
+		)
+		player_character.jump_started.connect(func(is_rj: bool):
+			if is_on_foot and audio_manager:
+				audio_manager.play_jump_sfx(is_rj)
+		)
+		player_character.dash_started.connect(func(is_air: bool):
+			if is_on_foot and audio_manager:
+				audio_manager.play_dash_sfx(is_air)
+		)
+		player_character.slide_started.connect(func():
+			if is_on_foot and audio_manager:
+				audio_manager.play_slide_sfx()
+		)
+		player_character.vehicle_landed.connect(func(impact_kmh: float, _air_t: float):
+			if is_on_foot and audio_manager:
+				audio_manager.play_land_sfx(impact_kmh)
+		)
+	print("Spawned Playable Character: ", player_character.character_name, " at ", player_character.global_position)
+
+func _bind_subsystems_to_target(focus_target: Node3D) -> void:
+	if not focus_target or not is_instance_valid(focus_target):
+		return
+
+	world_streamer.set_target(focus_target)
+	vehicle_camera.set_biome_manager(world_streamer.biome_manager)
+	vehicle_camera.set_target(focus_target)
+	if perf_monitor:
+		perf_monitor.set_target_vehicle(focus_target)
+	hud.set_active_vehicle(focus_target)
+	weather_system.set_targets(day_night, focus_target)
+	day_night.set_target_vehicle(focus_target)
+	expedition_map.set_context(focus_target, world_streamer.biome_manager)
+
+func _set_control_mode(on_foot: bool) -> void:
+	is_on_foot = on_foot
+	if active_vehicle and is_instance_valid(active_vehicle) and active_vehicle.input_handler:
+		active_vehicle.input_handler.controls_enabled = not on_foot
+	if player_character and is_instance_valid(player_character):
+		player_character.set_on_foot_active(on_foot)
+	if audio_manager:
+		audio_manager.set_engine_muted(on_foot)
+
+	var focus_target: Node3D = player_character if (on_foot and player_character and is_instance_valid(player_character)) else active_vehicle
+	_bind_subsystems_to_target(focus_target)
+	if zombie_manager:
+		zombie_manager.set_control_mode(on_foot)
+
+func _on_player_downed() -> void:
+	if not player_character or not is_instance_valid(player_character):
+		return
+	player_character.restore_full_health()
+	if active_vehicle and is_instance_valid(active_vehicle):
+		var v_pos: Vector3 = active_vehicle.global_position
+		var p_up: Vector3 = v_pos.normalized() if v_pos.length_squared() > 1.0 else Vector3.UP
+		var left_dir: Vector3 = (-active_vehicle.global_transform.basis.x).slide(p_up).normalized()
+		if left_dir.is_zero_approx():
+			left_dir = Vector3.LEFT
+		var safe_dir: Vector3 = (v_pos + left_dir * 2.4).normalized()
+		var surf_pos: Vector3 = world_streamer.biome_manager.get_planet_surface_pos(safe_dir)
+		player_character.global_position = surf_pos + safe_dir * 0.08
+		player_character.velocity = Vector3.ZERO
+	if hud:
+		hud.set_interaction_prompt("Recovered beside %s" % (active_vehicle.vehicle_name if active_vehicle else "Vehicle"))
+
+func toggle_vehicle_entry() -> bool:
+	if not player_character or not is_instance_valid(player_character):
+		return false
+	if not active_vehicle or not is_instance_valid(active_vehicle):
+		return false
+
+	if is_on_foot:
+		var dist: float = player_character.global_position.distance_to(active_vehicle.global_position)
+		if dist <= VEHICLE_ENTER_DISTANCE:
+			_set_control_mode(false)
+			if audio_manager:
+				var prof: String = ENGINE_PROFILES[current_vehicle_index] if current_vehicle_index < ENGINE_PROFILES.size() else "firebird"
+				audio_manager.play_vehicle_door_sfx(true)
+				audio_manager.play_vehicle_ignition_sfx(prof)
+			if hud:
+				hud.set_interaction_prompt("")
+			return true
+		if hud:
+			hud.set_interaction_prompt("Move closer to %s (%dm away)" % [active_vehicle.vehicle_name, int(round(dist))])
+		return false
+	else:
+		var v_pos: Vector3 = active_vehicle.global_position
+		var p_up: Vector3 = v_pos.normalized() if v_pos.length_squared() > 1.0 else Vector3.UP
+		var left_dir: Vector3 = (-active_vehicle.global_transform.basis.x).slide(p_up)
+		if left_dir.length_squared() < 0.001:
+			left_dir = Vector3.LEFT
+		else:
+			left_dir = left_dir.normalized()
+		var fwd_dir: Vector3 = (-active_vehicle.global_transform.basis.z).slide(p_up)
+		if fwd_dir.length_squared() < 0.001:
+			fwd_dir = Vector3.FORWARD
+		else:
+			fwd_dir = fwd_dir.normalized()
+
+		var exit_dir: Vector3 = (v_pos + left_dir * 2.3).normalized()
+		var surf_pos: Vector3 = world_streamer.biome_manager.get_planet_surface_pos(exit_dir)
+		player_character.global_position = surf_pos + exit_dir * 0.08
+		player_character.velocity = Vector3.ZERO
+		player_character.align_to_surface_normal(exit_dir, fwd_dir)
+		_set_control_mode(true)
+		if audio_manager:
+			audio_manager.play_vehicle_door_sfx(false)
+		return true
+
+func _initial_world_load() -> void:
+	world_streamer.update_streaming(true)
+	var focus_node: Node3D = player_character if (is_on_foot and player_character and is_instance_valid(player_character)) else active_vehicle
+	var p: Vector3 = focus_node.global_position
+	var info: Dictionary = world_streamer.biome_manager.get_biome_info_3d(p.normalized())
+	_on_biome_changed(info["name"], info["weights"])
+
+func _unhandled_input(_event: InputEvent) -> void:
+	# Enter / Exit Vehicle hotkey (E), disabled during Photo Mode drone flight and modal overlays
+	if Input.is_action_just_pressed("interact_vehicle"):
+		var in_photo: bool = vehicle_camera and vehicle_camera.current_mode == VehicleCameraClass.CameraMode.FREE_PHOTO
+		var modal_open: bool = (expedition_map and expedition_map.is_open)
+		if not in_photo and not modal_open:
+			toggle_vehicle_entry()
+
+	# Switch vehicle hotkey (V)
+	if Input.is_action_just_pressed("switch_vehicle"):
+		_switch_next_vehicle()
+
+	# Cycle in-car radio stations (N)
+	if Input.is_action_just_pressed("radio_station_toggle"):
+		audio_manager.cycle_radio_station()
+
+	# Toggle Cartographer's Survey Map (M)
+	if Input.is_action_just_pressed("map_toggle"):
+		expedition_map.toggle_map()
+
+	# Cycle Weather Preset (Y)
+	if Input.is_action_just_pressed("weather_toggle"):
+		weather_system.cycle_weather_manual()
+
+func _switch_next_vehicle() -> void:
+	if not active_vehicle or not is_instance_valid(active_vehicle):
+		return
+
+	var cur_pos: Vector3 = active_vehicle.global_position
+	var cur_vel: Vector3 = active_vehicle.linear_velocity
+	var cur_rot: Basis = active_vehicle.global_transform.basis
+	if is_on_foot and player_character and is_instance_valid(player_character):
+		if player_character.global_position.distance_to(cur_pos) > 25.0:
+			var p_up: Vector3 = player_character.global_position.normalized()
+			var right_dir: Vector3 = player_character.global_transform.basis.x.slide(p_up).normalized()
+			cur_pos = player_character.global_position + right_dir * 3.2
+			cur_vel = Vector3.ZERO
+			cur_rot = Basis.IDENTITY
+	var next_idx: int = (current_vehicle_index + 1) % vehicle_scenes.size()
+	_spawn_vehicle(next_idx, cur_pos, cur_vel, cur_rot)
+
+func _process(_delta: float) -> void:
+	if not active_vehicle or not is_instance_valid(active_vehicle):
+		return
+
+	if is_on_foot and player_character and is_instance_valid(player_character):
+		audio_manager.update_vehicle_audio(
+			player_character.speed_kmh,
+			900.0,
+			0.0,
+			player_character.is_sliding,
+			90.0,
+			player_character.is_in_water,
+			player_character.current_track_surface
+		)
+		var dist: float = player_character.global_position.distance_to(active_vehicle.global_position)
+		if dist <= VEHICLE_ENTER_DISTANCE:
+			hud.set_interaction_prompt("Press [E] to Enter %s" % active_vehicle.vehicle_name)
+		else:
+			hud.set_interaction_prompt("")
+	else:
+		# Update Audio Engine (RPM bands, load, brakes, handbrake, turbo, tires, scrape, water)
+		var skid_active: bool = active_vehicle.is_drifting or active_vehicle.get("is_skidding") == true or active_vehicle.get("is_wheel_spinning") == true
+		audio_manager.update_vehicle_audio(
+			active_vehicle.speed_kmh,
+			active_vehicle.current_rpm,
+			active_vehicle.engine_load,
+			skid_active,
+			active_vehicle.top_speed_kmh,
+			active_vehicle.is_in_water,
+			active_vehicle.current_track_surface,
+			float(active_vehicle.get("current_brake_ratio")),
+			bool(active_vehicle.get("is_handbraking")),
+			bool(active_vehicle.is_boosting),
+			int(active_vehicle.current_gear),
+			float(active_vehicle.get("scrape_intensity"))
+		)
+		hud.set_interaction_prompt("")
+
+	# Update Photo Mode state on HUD and gate combat input during modal overlays
+	var is_photo: bool = (vehicle_camera.current_mode == VehicleCameraClass.CameraMode.FREE_PHOTO)
+	var is_map_open: bool = (expedition_map != null and expedition_map.is_open)
+	if vehicle_camera and vehicle_camera.has_method("set_modal_ui_open"):
+		vehicle_camera.set_modal_ui_open(is_map_open)
+	if player_character and is_instance_valid(player_character):
+		player_character.combat_input_enabled = (not is_photo and not is_map_open)
+		if (is_photo or is_map_open) and player_character.is_aiming:
+			player_character.set_aiming(false)
+	hud.set_photo_mode(is_photo)
+
+func _on_biome_changed(biome_name: String, weights: Dictionary) -> void:
+	hud.show_biome_notification(biome_name, weights)
+	day_night.set_biome_weights(weights)
+
+func _on_time_changed(hours: float, time_str: String) -> void:
+	hud.update_time(hours, time_str)
+
+func _on_weather_changed(w_name: String, _w_type: int) -> void:
+	hud.show_weather_notification(w_name)
+
+func _on_radio_station_changed(station_name: String) -> void:
+	hud.show_radio_banner(station_name)

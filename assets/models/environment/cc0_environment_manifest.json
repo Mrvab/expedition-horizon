@@ -1,0 +1,50 @@
+{
+  "rock_mountain_cliff.glb": {
+    "source": "Models/GLTF format/rock_largeA.glb",
+    "target_height_m": 3.2,
+    "output_path": "assets/models/environment/rock_mountain_cliff.glb",
+    "size_bytes": 7332,
+    "grounded_base": "Z=0.0",
+    "centered_xy": "(0, 0)"
+  },
+  "rock_scree_boulder.glb": {
+    "source": "Models/GLTF format/rock_tallA.glb",
+    "target_height_m": 2.6,
+    "output_path": "assets/models/environment/rock_scree_boulder.glb",
+    "size_bytes": 11772,
+    "grounded_base": "Z=0.0",
+    "centered_xy": "(0, 0)"
+  },
+  "rock_mossy.glb": {
+    "source": "Models/GLTF format/rock_largeB.glb",
+    "target_height_m": 2.2,
+    "output_path": "assets/models/environment/rock_mossy.glb",
+    "size_bytes": 8520,
+    "grounded_base": "Z=0.0",
+    "centered_xy": "(0, 0)"
+  },
+  "rock_canyon_sandstone.glb": {
+    "source": "Models/GLTF format/rock_largeD.glb",
+    "target_height_m": 2.8,
+    "output_path": "assets/models/environment/rock_canyon_sandstone.glb",
+    "size_bytes": 8004,
+    "grounded_base": "Z=0.0",
+    "centered_xy": "(0, 0)"
+  },
+  "camp_fence.glb": {
+    "source": "Models/GLTF format/fence_simple.glb",
+    "target_height_m": 1.2,
+    "output_path": "assets/models/environment/camp_fence.glb",
+    "size_bytes": 5624,
+    "grounded_base": "Z=0.0",
+    "centered_xy": "(0, 0)"
+  },
+  "road_sign_arrow.glb": {
+    "source": "Models/GLTF format/sign.glb",
+    "target_height_m": 1.8,
+    "output_path": "assets/models/environment/road_sign_arrow.glb",
+    "size_bytes": 5496,
+    "grounded_base": "Z=0.0",
+    "centered_xy": "(0, 0)"
+  }
+}

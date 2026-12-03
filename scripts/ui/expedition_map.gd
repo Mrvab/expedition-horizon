@@ -1,0 +1,487 @@
+class_name ExpeditionMap
+extends CanvasLayer
+
+## ExpeditionMap
+## Stylized topographic Cartographer's Spherical Survey Radar & Globe Telemetry
+## with real-time Fog-of-War exploration, discovered landmark POIs, compass heading,
+## spherical latitude/longitude GPS, and player vehicle tracker.
+## Press 'M' to open and close.
+
+@export var radar_range: float = 1800.0 # Maximum display radius in surface meters
+@export var exploration_reveal_radius: float = 250.0 # Meters around player to clear fog
+
+var target_vehicle: Node3D
+var biome_manager: RefCounted
+
+var is_open: bool = false
+var explored_cells: Dictionary = {} # Vector2i (lat_deg, lon_deg) -> true
+var landmark_pois: Array[Dictionary] = []
+
+# Fallback icons for canonical landmarks & ancient infrastructure relics
+const LANDMARK_ICONS: Dictionary = {
+	"Boreas Firewatch Lookout": "🗼",
+	"Deep-Range Radar Observatory": "📡",
+	"Overgrown Step Pyramid Ruins": "🏛️",
+	"Emerald Riverbank Grove": "🌸",
+	"Crashed Bush Plane": "🛩️",
+	"Chasm Rock Landbridge": "🪨",
+	"Ancient Sandstone Arch": "⛩️",
+	"Hidden Pine Ridge Cabin": "🛖",
+	"Alpine Summit Lodge": "🏔️",
+	"Amber Trading Outpost": "⛺",
+	"Atmospheric Scrubber Alpha": "🏭",
+	"Collapsed Monorail Viaduct": "🚝",
+	"Flooded Seed Vault 07": "🚪",
+	"Solar Collector Array": "🔆",
+	"Exodus Ark Launch Cradle": "🚀",
+	"Old World Highway Overpass": "🛣️"
+}
+
+# UI Subnodes
+var map_panel: PanelContainer
+var map_viewport_rect: Control
+var header_label: Label
+var coords_label: Label
+var stats_label: Label
+var legend_label: Label
+
+# Cached Topographic Survey Radar buffers
+const TOPO_RES: int = 112
+var _topo_img: Image
+var _topo_tex: ImageTexture
+var _last_topo_dir: Vector3 = Vector3.ZERO
+var _last_topo_fwd: Vector3 = Vector3.ZERO
+var _last_topo_ms: int = -10000
+var _topo_heights: PackedFloat32Array = PackedFloat32Array()
+var _topo_colors: PackedColorArray = PackedColorArray()
+
+func _ready() -> void:
+	layer = 12
+	visible = false
+	_create_map_ui()
+
+func set_context(vehicle: Node3D, biome_mgr: RefCounted) -> void:
+	target_vehicle = vehicle
+	biome_manager = biome_mgr
+	_init_landmarks()
+
+func _init_landmarks() -> void:
+	landmark_pois.clear()
+	if biome_manager and "PLANET_LANDMARKS" in biome_manager:
+		for l in biome_manager.PLANET_LANDMARKS:
+			var l_name: String = l.get("name", "Landmark")
+			var icon: String = LANDMARK_ICONS.get(l_name, "📍")
+			landmark_pois.append({
+				"name": l_name,
+				"dir": (l.get("dir", Vector3.UP) as Vector3).normalized(),
+				"elevation": l.get("elevation", 20.0),
+				"icon": icon,
+				"discovered": false
+			})
+
+func _create_map_ui() -> void:
+	var root: Control = Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(root)
+
+	# Background dim overlay
+	var bg_dim: ColorRect = ColorRect.new()
+	bg_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg_dim.color = Color(0.04, 0.06, 0.08, 0.82)
+	root.add_child(bg_dim)
+
+	# Main Map Frame
+	map_panel = PanelContainer.new()
+	map_panel.clip_contents = true
+	map_panel.set_anchors_preset(Control.PRESET_CENTER)
+	map_panel.offset_left = -440
+	map_panel.offset_right = 440
+	map_panel.offset_top = -260
+	map_panel.offset_bottom = 260
+	
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0.06, 0.09, 0.13, 0.96)
+	style.corner_radius_top_left = 14
+	style.corner_radius_top_right = 14
+	style.corner_radius_bottom_left = 14
+	style.corner_radius_bottom_right = 14
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(0.2, 0.8, 1.0, 0.5)
+	map_panel.add_theme_stylebox_override("panel", style)
+	root.add_child(map_panel)
+
+	var vb: VBoxContainer = VBoxContainer.new()
+	map_panel.add_child(vb)
+
+	# Header Bar
+	var hb_top: HBoxContainer = HBoxContainer.new()
+	hb_top.custom_minimum_size = Vector2(0, 42)
+	vb.add_child(hb_top)
+
+	header_label = Label.new()
+	header_label.text = "🌐  PLANETARY TOPOGRAPHIC SURVEY RADAR"
+	header_label.add_theme_font_size_override("font_size", 16)
+	header_label.add_theme_color_override("font_color", Color(0.35, 0.9, 1.0))
+	hb_top.add_child(header_label)
+
+	var spacer: Control = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hb_top.add_child(spacer)
+
+	coords_label = Label.new()
+	coords_label.text = "GPS: LAT: +00.0°  |  LON: +000.0°  |  ALT: 00m"
+	coords_label.add_theme_font_size_override("font_size", 13)
+	coords_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
+	hb_top.add_child(coords_label)
+
+	# Map Canvas (custom drawn)
+	map_viewport_rect = Control.new()
+	map_viewport_rect.clip_contents = true
+	map_viewport_rect.custom_minimum_size = Vector2(840, 410)
+	map_viewport_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	map_viewport_rect.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	map_viewport_rect.draw.connect(_on_draw_map)
+	vb.add_child(map_viewport_rect)
+
+	# Bottom Footer Bar
+	var hb_bot: HBoxContainer = HBoxContainer.new()
+	hb_bot.custom_minimum_size = Vector2(0, 36)
+	vb.add_child(hb_bot)
+
+	stats_label = Label.new()
+	stats_label.text = "Discovered Landmarks: 0 / 10  ·  Global Exploration: 0.0%"
+	stats_label.add_theme_font_size_override("font_size", 12)
+	stats_label.add_theme_color_override("font_color", Color(0.7, 0.75, 0.85))
+	hb_bot.add_child(stats_label)
+
+	var spacer2: Control = Control.new()
+	spacer2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hb_bot.add_child(spacer2)
+
+	legend_label = Label.new()
+	legend_label.text = "Green: Rainforest | Amber: Canyon | Slate: Alpine | Ice: Glacier | Blue: Ocean/River · [M/ESC] Close"
+	legend_label.add_theme_font_size_override("font_size", 11)
+	legend_label.add_theme_color_override("font_color", Color(0.68, 0.85, 0.78))
+	hb_bot.add_child(legend_label)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_M:
+			toggle_map()
+			get_viewport().set_input_as_handled()
+		elif is_open and event.keycode == KEY_ESCAPE:
+			toggle_map()
+			get_viewport().set_input_as_handled()
+
+func toggle_map() -> void:
+	is_open = not is_open
+	visible = is_open
+	if is_open:
+		_last_topo_ms = -10000
+		update_exploration()
+		_refresh_topo_texture(true)
+		map_viewport_rect.queue_redraw()
+
+func _process(_delta: float) -> void:
+	if not target_vehicle or not is_instance_valid(target_vehicle):
+		return
+
+	var p_pos: Vector3 = target_vehicle.global_position
+	var r: float = p_pos.length()
+	var lat_deg: float = rad_to_deg(asin(clampf(p_pos.y / maxf(r, 0.001), -1.0, 1.0)))
+	var lon_deg: float = rad_to_deg(atan2(p_pos.x, p_pos.z))
+	var planet_r: float = biome_manager.PLANET_RADIUS if (biome_manager and "PLANET_RADIUS" in biome_manager) else 3000.0
+	var alt_m: float = r - planet_r
+
+	var cell: Vector2i = Vector2i(int(round(lat_deg * 0.2)), int(round(lon_deg * 0.2)))
+	if not explored_cells.has(cell):
+		update_exploration()
+
+	if is_open:
+		coords_label.text = "GPS: LAT: %+05.1f°  |  LON: %+06.1f°  |  ALT: %dm" % [lat_deg, lon_deg, int(alt_m)]
+		map_viewport_rect.queue_redraw()
+
+func update_exploration() -> void:
+	if not target_vehicle or not is_instance_valid(target_vehicle):
+		return
+
+	var p_pos: Vector3 = target_vehicle.global_position
+	var p_dir: Vector3 = p_pos.normalized()
+	var r: float = p_pos.length()
+	var lat_deg: float = rad_to_deg(asin(clampf(p_pos.y / maxf(r, 0.001), -1.0, 1.0)))
+	var lon_deg: float = rad_to_deg(atan2(p_pos.x, p_pos.z))
+
+	# Mark exploration coverage
+	for dlat in range(-3, 4):
+		for dlon in range(-3, 4):
+			var c: Vector2i = Vector2i(int(round((lat_deg + dlat * 2.0) * 0.2)), int(round((lon_deg + dlon * 2.0) * 0.2)))
+			explored_cells[c] = true
+
+	# Check landmark discovery by spherical angular distance
+	var discovered_count: int = 0
+	var planet_r: float = biome_manager.PLANET_RADIUS if (biome_manager and "PLANET_RADIUS" in biome_manager) else 3000.0
+	for poi in landmark_pois:
+		var p_ldir: Vector3 = poi["dir"]
+		var dot_prod: float = clampf(p_dir.dot(p_ldir), -1.0, 1.0)
+		var arc_dist: float = planet_r * acos(dot_prod) # meters on sphere surface
+
+		if not poi["discovered"] and arc_dist < exploration_reveal_radius:
+			poi["discovered"] = true
+
+		if poi["discovered"]:
+			discovered_count += 1
+
+	if is_open:
+		var pct: float = clampf(float(explored_cells.size()) / 1.6, 0.0, 100.0)
+		stats_label.text = "Discovered Landmarks: %d / %d  ·  Global Exploration: %.1f%%" % [discovered_count, landmark_pois.size(), pct]
+
+func _get_vehicle_frame() -> Dictionary:
+	var planet_r: float = biome_manager.PLANET_RADIUS if (biome_manager and "PLANET_RADIUS" in biome_manager) else 3000.0
+	var v_pos: Vector3 = Vector3.UP * planet_r
+	var v_up: Vector3 = Vector3.UP
+	var v_fwd: Vector3 = Vector3.FORWARD
+
+	if target_vehicle and is_instance_valid(target_vehicle):
+		v_pos = target_vehicle.global_position
+		if v_pos.length_squared() > 0.001:
+			v_up = v_pos.normalized()
+		var raw_fwd: Vector3 = -target_vehicle.global_transform.basis.z
+		var proj_fwd: Vector3 = raw_fwd - v_up * raw_fwd.dot(v_up)
+		if proj_fwd.length_squared() > 0.0001:
+			v_fwd = proj_fwd.normalized()
+
+	if absf(v_fwd.dot(v_up)) > 0.98:
+		var alt_axis: Vector3 = Vector3.RIGHT if absf(v_up.x) < 0.9 else Vector3.FORWARD
+		v_fwd = (alt_axis - v_up * alt_axis.dot(v_up)).normalized()
+
+	var v_right: Vector3 = v_fwd.cross(v_up).normalized()
+	return {"planet_r": planet_r, "pos": v_pos, "up": v_up, "fwd": v_fwd, "right": v_right}
+
+func _sample_topo_biome_color(h: float, rf: float, w: Dictionary, water_level: float) -> Color:
+	if h < water_level:
+		var depth: float = water_level - h
+		if depth < 1.3:
+			return Color(0.24, 0.62, 0.72)
+		var d_t: float = clampf(depth / 18.0, 0.0, 1.0)
+		return Color(0.13, 0.42, 0.62).lerp(Color(0.04, 0.14, 0.28), d_t)
+
+	var c_jungle := Color(0.16, 0.45, 0.21)
+	var c_foot := Color(0.69, 0.46, 0.24)
+	var c_mtn := Color(0.41, 0.43, 0.48)
+	var c_glacier := Color(0.75, 0.87, 0.96)
+
+	var col: Color = (
+		c_jungle * float(w.get("jungle", 0.0)) +
+		c_foot * float(w.get("foothills", 0.0)) +
+		c_mtn * float(w.get("mountain", 0.0)) +
+		c_glacier * float(w.get("glacier", 0.0))
+	)
+	var shore_t: float = clampf(1.0 - (h - water_level) / 2.4, 0.0, 1.0)
+	if shore_t > 0.0:
+		col = col.lerp(Color(0.79, 0.72, 0.50), shore_t * 0.72)
+	if h > 72.0:
+		col = col.lerp(Color(0.92, 0.95, 0.99), clampf((h - 72.0) / 30.0, 0.0, 0.88))
+	if rf > 0.26:
+		var r_t: float = clampf((rf - 0.26) / 0.42, 0.0, 1.0)
+		col = col.lerp(Color(0.14, 0.52, 0.74), r_t * 0.88)
+	return col
+
+func _refresh_topo_texture(force: bool = false) -> void:
+	if not biome_manager or not biome_manager.has_method("get_height_3d"):
+		return
+	var frame: Dictionary = _get_vehicle_frame()
+	var v_up: Vector3 = frame["up"]
+	var v_fwd: Vector3 = frame["fwd"]
+	var v_right: Vector3 = frame["right"]
+	var planet_r: float = frame["planet_r"]
+	var now_ms: int = Time.get_ticks_msec()
+
+	if not force and _topo_tex != null:
+		var same_pos: bool = _last_topo_dir.dot(v_up) > 0.99993
+		var same_fwd: bool = _last_topo_fwd.dot(v_fwd) > 0.990
+		if same_pos and same_fwd:
+			return
+		if now_ms - _last_topo_ms < 220:
+			return
+
+	_last_topo_dir = v_up
+	_last_topo_fwd = v_fwd
+	_last_topo_ms = now_ms
+
+	var n: int = TOPO_RES
+	if _topo_heights.size() != n * n:
+		_topo_img = Image.create(n, n, false, Image.FORMAT_RGBA8)
+		_topo_heights.resize(n * n)
+		_topo_colors.resize(n * n)
+
+	var water_level: float = biome_manager.WATER_LEVEL if "WATER_LEVEL" in biome_manager else 14.0
+	var has_river: bool = biome_manager.has_method("get_river_factor_3d")
+
+	for py in range(n):
+		var ny: float = ((float(py) + 0.5) / float(n)) * 2.0 - 1.0
+		for px in range(n):
+			var idx: int = py * n + px
+			var nx: float = ((float(px) + 0.5) / float(n)) * 2.0 - 1.0
+			var r2: float = nx * nx + ny * ny
+			if r2 > 1.06:
+				_topo_heights[idx] = -9999.0
+				continue
+			var r_norm: float = sqrt(r2)
+			var sample_dir: Vector3 = v_up
+			if r_norm > 0.0001:
+				var theta: float = (r_norm * radar_range) / planet_r
+				var t_dir: Vector3 = (nx * v_right - ny * v_fwd) / r_norm
+				sample_dir = (v_up * cos(theta) + t_dir * sin(theta)).normalized()
+			var h: float = biome_manager.get_height_3d(sample_dir)
+			var rf: float = biome_manager.get_river_factor_3d(sample_dir) if has_river else 0.0
+			var w: Dictionary = biome_manager.get_biome_weights_3d(sample_dir, h)
+			_topo_heights[idx] = h
+			_topo_colors[idx] = _sample_topo_biome_color(h, rf, w, water_level)
+
+	for py in range(n):
+		var ny: float = ((float(py) + 0.5) / float(n)) * 2.0 - 1.0
+		for px in range(n):
+			var idx: int = py * n + px
+			var nx: float = ((float(px) + 0.5) / float(n)) * 2.0 - 1.0
+			var r_norm: float = sqrt(nx * nx + ny * ny)
+			if r_norm >= 1.0 or _topo_heights[idx] < -5000.0:
+				_topo_img.set_pixel(px, py, Color(0.0, 0.0, 0.0, 0.0))
+				continue
+
+			var h: float = _topo_heights[idx]
+			var col: Color = _topo_colors[idx]
+
+			var hl: float = _topo_heights[py * n + maxi(px - 1, 0)]
+			var hr: float = _topo_heights[py * n + mini(px + 1, n - 1)]
+			var hu: float = _topo_heights[maxi(py - 1, 0) * n + px]
+			var hd: float = _topo_heights[mini(py + 1, n - 1) * n + px]
+			if hl < -5000.0: hl = h
+			if hr < -5000.0: hr = h
+			if hu < -5000.0: hu = h
+			if hd < -5000.0: hd = h
+
+			# NW hillshading
+			var gx: float = hr - hl
+			var gy: float = hd - hu
+			var shade: float = clampf(0.92 + (-gx - gy) * 0.026, 0.62, 1.20)
+			if h < water_level:
+				shade = lerpf(1.0, shade, 0.25)
+			col = Color(clampf(col.r * shade, 0.0, 1.0), clampf(col.g * shade, 0.0, 1.0), clampf(col.b * shade, 0.0, 1.0), 1.0)
+
+			# Shoreline edge & 10m/20m topographic elevation contour lines
+			var is_land: bool = h >= water_level
+			var hr_land: bool = hr >= water_level
+			var hd_land: bool = hd >= water_level
+			if is_land != hr_land or is_land != hd_land:
+				col = col.lerp(Color(0.84, 0.94, 0.96), 0.72)
+			elif is_land:
+				var band: int = int(floor(h / 10.0))
+				var band_r: int = int(floor(hr / 10.0)) if hr_land else band
+				var band_d: int = int(floor(hd / 10.0)) if hd_land else band
+				if band != band_r or band != band_d:
+					var major: bool = (maxi(band, maxi(band_r, band_d)) % 2 == 0)
+					col = col.darkened(0.36 if major else 0.16)
+
+			var edge_aa: float = clampf((1.0 - r_norm) * 42.0, 0.0, 1.0)
+			var vig: float = lerpf(1.0, 0.84, r_norm * r_norm)
+			col.r *= vig
+			col.g *= vig
+			col.b *= vig
+			col.a = 0.95 * edge_aa
+			_topo_img.set_pixel(px, py, col)
+
+	if _topo_tex == null:
+		_topo_tex = ImageTexture.create_from_image(_topo_img)
+	else:
+		_topo_tex.update(_topo_img)
+
+func _on_draw_map() -> void:
+	var rect_size: Vector2 = map_viewport_rect.size
+	if rect_size.x < 100.0 or rect_size.y < 100.0:
+		rect_size = map_viewport_rect.custom_minimum_size
+	var center: Vector2 = rect_size * 0.5
+	var frame: Dictionary = _get_vehicle_frame()
+	var planet_r: float = frame["planet_r"]
+	var v_up: Vector3 = frame["up"]
+	var v_fwd: Vector3 = frame["fwd"]
+	var v_right: Vector3 = frame["right"]
+
+	_refresh_topo_texture(false)
+
+	# Deep planetary cartography background
+	map_viewport_rect.draw_rect(Rect2(Vector2.ZERO, rect_size), Color(0.05, 0.07, 0.10), true)
+
+	var radar_pixel_radius: float = minf(rect_size.x * 0.42, rect_size.y * 0.44)
+
+	# Planetary topographic survey disc + baked relief texture
+	map_viewport_rect.draw_circle(center, radar_pixel_radius, Color(0.07, 0.12, 0.18, 0.95))
+	if _topo_tex != null:
+		var disc_rect := Rect2(center - Vector2(radar_pixel_radius, radar_pixel_radius), Vector2(radar_pixel_radius * 2.0, radar_pixel_radius * 2.0))
+		map_viewport_rect.draw_texture_rect(_topo_tex, disc_rect, false)
+	map_viewport_rect.draw_arc(center, radar_pixel_radius, 0.0, TAU, 72, Color(0.28, 0.78, 1.0, 0.72), 2.0)
+
+	# Concentric spherical range rings (400m, 800m, 1200m, 1600m)
+	var default_font: Font = ThemeDB.fallback_font
+	var rings = [400.0, 800.0, 1200.0, 1600.0]
+	var ring_col: Color = Color(0.85, 0.96, 1.0, 0.22)
+	for r_m in rings:
+		var r_px: float = (r_m / radar_range) * radar_pixel_radius
+		map_viewport_rect.draw_arc(center, r_px, 0.0, TAU, 56, ring_col, 1.0)
+		var ring_lbl: String = "%dm" % int(r_m) if r_m < 1000.0 else "%.1fkm" % (r_m / 1000.0)
+		map_viewport_rect.draw_string(default_font, center + Vector2(4.0, -r_px + 11.0), ring_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.85, 0.96, 1.0, 0.55))
+
+	# Crosshairs (tangent axes)
+	var col_cross: Color = Color(1.0, 1.0, 1.0, 0.14)
+	map_viewport_rect.draw_line(center - Vector2(radar_pixel_radius, 0), center + Vector2(radar_pixel_radius, 0), col_cross, 1.0)
+	map_viewport_rect.draw_line(center - Vector2(0, radar_pixel_radius), center + Vector2(0, radar_pixel_radius), col_cross, 1.0)
+
+	# Draw North Direction marker relative to player forward
+	var raw_north: Vector3 = Vector3.UP - v_up * Vector3.UP.dot(v_up)
+	if raw_north.length_squared() > 0.01:
+		var north_dir: Vector3 = raw_north.normalized()
+		var n_vec: Vector2 = Vector2(north_dir.dot(v_right), -north_dir.dot(v_fwd)).normalized()
+		var n_pt: Vector2 = center + n_vec * (radar_pixel_radius + 16.0)
+		map_viewport_rect.draw_string(default_font, n_pt - Vector2(5, -5), "N", HORIZONTAL_ALIGNMENT_CENTER, -1, 13, Color(1.0, 0.35, 0.35))
+		map_viewport_rect.draw_line(center + n_vec * (radar_pixel_radius - 6.0), center + n_vec * (radar_pixel_radius + 4.0), Color(1.0, 0.35, 0.35, 0.9), 2.0)
+
+	# Plot Landmarks on Spherical Radar
+	for poi in landmark_pois:
+		var p_ldir: Vector3 = poi["dir"]
+		var dot_prod: float = clampf(v_up.dot(p_ldir), -1.0, 1.0)
+		var theta: float = acos(dot_prod)
+		var arc_dist: float = planet_r * theta
+
+		if arc_dist <= radar_range:
+			var raw_surf: Vector3 = p_ldir - v_up * dot_prod
+			var dx: float = 0.0
+			var dy: float = 0.0
+			if raw_surf.length_squared() > 0.000001:
+				var surf_dir: Vector3 = raw_surf.normalized()
+				dx = surf_dir.dot(v_right)
+				dy = -surf_dir.dot(v_fwd)
+
+			var screen_r: float = (arc_dist / radar_range) * radar_pixel_radius
+			var poi_pt: Vector2 = center + Vector2(dx, dy) * screen_r
+
+			if poi["discovered"]:
+				map_viewport_rect.draw_circle(poi_pt, 7.0, Color(1.0, 0.8, 0.2))
+				map_viewport_rect.draw_circle(poi_pt, 4.0, Color(0.1, 0.1, 0.1))
+				map_viewport_rect.draw_string(default_font, poi_pt + Vector2(10, 5), "%s %s" % [poi["icon"], poi["name"]], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.92, 0.65))
+			else:
+				map_viewport_rect.draw_circle(poi_pt, 4.5, Color(0.45, 0.72, 0.95, 0.85))
+				map_viewport_rect.draw_arc(poi_pt, 6.5, 0.0, TAU, 16, Color(0.85, 0.95, 1.0, 0.65), 1.0)
+				map_viewport_rect.draw_string(default_font, poi_pt + Vector2(9, 4), "? Uncharted Landmark", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.75, 0.85, 0.95, 0.85))
+
+	# Draw Player Chevron at Center
+	var tip: Vector2 = center + Vector2(0, -15.0)
+	var left: Vector2 = center + Vector2(-9.0, 10.0)
+	var right: Vector2 = center + Vector2(9.0, 10.0)
+	var indent: Vector2 = center + Vector2(0, 5.0)
+
+	var poly: PackedVector2Array = [tip, right, indent, left]
+	map_viewport_rect.draw_colored_polygon(poly, Color(0.2, 0.95, 1.0))
+	map_viewport_rect.draw_polyline(poly, Color.WHITE, 1.5)
