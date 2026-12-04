@@ -25,6 +25,8 @@ var _explosions: Array[Dictionary] = []
 var _smoke_puffs: Array[Dictionary] = []
 var _decals: Array[Dictionary] = []
 var _rockets: Array[Dictionary] = []
+var _debris: Array[Dictionary] = []
+var world_streamer_ref: Node = null
 
 static var _quad_mesh: QuadMesh
 static var _plume_quad_mesh: QuadMesh
@@ -33,6 +35,17 @@ static var _plane_mesh: PlaneMesh
 static var _sphere_mesh: SphereMesh
 static var _cyl_mesh: CylinderMesh
 static var _warhead_mesh: CylinderMesh
+static var _debris_mesh: BoxMesh
+
+func set_world_streamer(ws: Node) -> void:
+	world_streamer_ref = ws
+
+static func get_debris_prewarm_item() -> Dictionary:
+	_ensure_meshes()
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.30, 0.25, 0.20)
+	mat.roughness = 0.92
+	return {"mesh": _debris_mesh, "mat": mat}
 
 static func _ensure_meshes() -> void:
 	if not _quad_mesh:
@@ -69,6 +82,9 @@ static func _ensure_meshes() -> void:
 		_warhead_mesh.height = 0.20
 		_warhead_mesh.radial_segments = 12
 		_warhead_mesh.rings = 1
+	if not _debris_mesh:
+		_debris_mesh = BoxMesh.new()
+		_debris_mesh.size = Vector3(1.0, 0.72, 0.85)
 
 static func get_prewarm_materials() -> Array[Dictionary]:
 	_ensure_meshes()
@@ -386,18 +402,30 @@ func spawn_explosion(world_pos: Vector3, blast_radius: float = 8.5) -> void:
 	_spawn_blast_decal(world_pos, up_dir, blast_radius)
 
 func _spawn_blast_decal(world_pos: Vector3, up_dir: Vector3, blast_radius: float) -> void:
+	var hit_pos: Vector3 = world_pos
+	var hit_norm: Vector3 = up_dir
+	var got_hit: bool = false
 	var world := get_world_3d()
-	if not world or not world.direct_space_state:
-		return
-	var query := PhysicsRayQueryParameters3D.create(world_pos + up_dir * 1.5, world_pos - up_dir * 4.5, 3)
-	var hit: Dictionary = world.direct_space_state.intersect_ray(query)
-	if hit.is_empty():
-		return
+	if world and world.direct_space_state:
+		var query := PhysicsRayQueryParameters3D.create(world_pos + up_dir * 3.5, world_pos - up_dir * 14.0, 3)
+		var hit: Dictionary = world.direct_space_state.intersect_ray(query)
+		if not hit.is_empty():
+			hit_pos = hit["position"]
+			hit_norm = hit.get("normal", up_dir).normalized()
+			if hit_norm.dot(up_dir) < 0.35:
+				hit_norm = up_dir
+			got_hit = true
 
-	var hit_pos: Vector3 = hit["position"]
-	var hit_norm: Vector3 = hit.get("normal", up_dir).normalized()
-	if hit_norm.dot(up_dir) < 0.35:
-		hit_norm = up_dir
+	if not got_hit and world_streamer_ref and is_instance_valid(world_streamer_ref):
+		var bm = world_streamer_ref.get("biome_manager")
+		if bm != null and bm.has_method("get_height_3d"):
+			var pr: float = bm.PLANET_RADIUS if "PLANET_RADIUS" in bm else 3000.0
+			hit_pos = up_dir * (pr + bm.get_height_3d(up_dir))
+			if bm.has_method("get_normal_3d"):
+				hit_norm = bm.get_normal_3d(up_dir)
+			got_hit = true
+	if not got_hit:
+		return
 
 	var decal := MeshInstance3D.new()
 	decal.name = "BlastCrackDecal"
@@ -538,6 +566,14 @@ func spawn_rocket(
 func get_active_rocket_count() -> int:
 	return _rockets.size()
 
+func clear_transient_fx() -> void:
+	for list in [_tracers, _flashes, _explosions, _smoke_puffs, _decals, _rockets, _debris]:
+		for item in list:
+			var n: Node = item.get("node")
+			if is_instance_valid(n):
+				n.queue_free()
+		list.clear()
+
 func _physics_process(delta: float) -> void:
 	_step_rockets(delta)
 
@@ -547,6 +583,82 @@ func _process(delta: float) -> void:
 	_step_explosions(delta)
 	_step_smoke_puffs(delta)
 	_step_decals(delta)
+	_step_debris(delta)
+
+func spawn_debris_burst(
+	world_pos: Vector3,
+	up_dir: Vector3,
+	count: int = 10,
+	base_color: Color = Color(0.28, 0.23, 0.19),
+	max_speed: float = 14.0,
+	size_range: Vector2 = Vector2(0.14, 0.34)
+) -> void:
+	_ensure_meshes()
+	var n_up: Vector3 = up_dir.normalized() if up_dir.length_squared() > 0.01 else _planet_up(world_pos)
+	var b_up: Basis = _basis_from_up(n_up)
+	var tx: Vector3 = b_up.x
+	var tz: Vector3 = b_up.z
+
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = base_color
+	mat.roughness = 0.92
+	mat.metallic = 0.0
+
+	for _i in range(count):
+		while _debris.size() >= 48:
+			var old_d: Dictionary = _debris.pop_front()
+			var old_n: Node3D = old_d.get("node")
+			if is_instance_valid(old_n):
+				old_n.queue_free()
+
+		var shard := MeshInstance3D.new()
+		shard.mesh = _debris_mesh
+		shard.material_override = mat
+		shard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(shard)
+
+		var ang: float = randf() * TAU
+		var rad_dir: Vector3 = (tx * cos(ang) + tz * sin(ang)).normalized()
+		var sc: float = randf_range(size_range.x, size_range.y)
+		shard.global_position = world_pos + rad_dir * randf_range(0.1, 0.9) + n_up * randf_range(0.15, 0.65)
+		shard.rotation = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
+		shard.scale = Vector3(sc, sc * randf_range(0.6, 1.3), sc * randf_range(0.7, 1.2))
+
+		var vel: Vector3 = n_up * randf_range(max_speed * 0.45, max_speed) + rad_dir * randf_range(2.5, max_speed * 0.65)
+		_debris.append({
+			"node": shard,
+			"vel": vel,
+			"rot_vel": Vector3(randf_range(-9.0, 9.0), randf_range(-9.0, 9.0), randf_range(-9.0, 9.0)),
+			"base_scale": shard.scale,
+			"t": 0.0,
+			"dur": randf_range(1.05, 1.65),
+		})
+
+func _step_debris(delta: float) -> void:
+	if _debris.is_empty():
+		return
+	for i in range(_debris.size() - 1, -1, -1):
+		var db: Dictionary = _debris[i]
+		db["t"] = float(db["t"]) + delta
+		var frac: float = float(db["t"]) / float(db["dur"])
+		var node: MeshInstance3D = db["node"]
+		if frac >= 1.0 or not is_instance_valid(node):
+			if is_instance_valid(node):
+				node.queue_free()
+			_debris.remove_at(i)
+			continue
+
+		var pos: Vector3 = node.global_position
+		var up_d: Vector3 = _planet_up(pos)
+		var vel: Vector3 = db["vel"]
+		vel -= up_d * (22.0 * delta)
+		pos += vel * delta
+		node.global_position = pos
+		node.rotation += (db["rot_vel"] as Vector3) * delta
+		db["vel"] = vel
+		if frac > 0.65:
+			var shrink: float = clampf(1.0 - (frac - 0.65) / 0.35, 0.01, 1.0)
+			node.scale = (db["base_scale"] as Vector3) * shrink
 
 func _step_rockets(delta: float) -> void:
 	if _rockets.is_empty():
@@ -633,7 +745,46 @@ func _step_rockets(delta: float) -> void:
 
 func _detonate_rocket(rk: Dictionary, impact_pos: Vector3) -> void:
 	var blast_r: float = float(rk["blast_radius"])
-	spawn_explosion(impact_pos, blast_r)
+	var p_up: Vector3 = _planet_up(impact_pos)
+
+	# Carve persistent 3D crater & shatter nearby props BEFORE spawning explosion decal so cracks sit inside crater
+	var visual_blast_pos: Vector3 = impact_pos
+	if world_streamer_ref and is_instance_valid(world_streamer_ref):
+		var ws: Node = world_streamer_ref
+		var dm = ws.get("destruction_manager")
+		var bm = ws.get("biome_manager")
+		if dm != null and bm != null and bm.has_method("get_height_3d"):
+			var pr: float = bm.PLANET_RADIUS if "PLANET_RADIUS" in bm else 3000.0
+			var ground_r: float = pr + bm.get_height_3d(p_up)
+			if impact_pos.length() - ground_r <= blast_r * 1.15:
+				var crater_pos: Vector3 = p_up * ground_r
+				var res: Dictionary = dm.stamp_crater(
+					crater_pos,
+					clampf(blast_r * 0.36, 2.4, 3.4),
+					1.05,
+					0.035,
+					0.82,
+					randf_range(0.0, 250.0),
+					bm
+				)
+				if ws.has_method("apply_immediate_deform_result"):
+					ws.apply_immediate_deform_result(res)
+				visual_blast_pos = p_up * (pr + bm.get_height_3d(p_up))
+				if ws.has_method("destroy_vegetation_in_radius"):
+					var prop_debris: Array = ws.destroy_vegetation_in_radius(crater_pos, blast_r * 1.10)
+					var spawned_props: int = 0
+					for pd in prop_debris:
+						if spawned_props >= 5:
+							break
+						var kind: String = str(pd.get("kind", "flora"))
+						var col := Color(0.36, 0.24, 0.14) if kind == "wood" else (Color(0.55, 0.82, 0.96) if kind == "ice" else (Color(0.42, 0.44, 0.48) if kind == "rock" else Color(0.24, 0.48, 0.18)))
+						spawn_debris_burst(pd["pos"] + p_up * 0.6, p_up, 3, col, 13.5, Vector2(0.18, 0.42))
+						spawned_props += 1
+				spawn_debris_burst(visual_blast_pos + p_up * 0.3, p_up, 10, Color(0.24, 0.20, 0.17), 15.5, Vector2(0.16, 0.38))
+				if ws.has_signal("terrain_deformed"):
+					ws.terrain_deformed.emit(visual_blast_pos, blast_r)
+
+	spawn_explosion(visual_blast_pos, blast_r)
 	var zm: Node = rk["zombie_mgr"]
 	if zm and zm.has_method("apply_explosion_damage"):
 		zm.apply_explosion_damage(impact_pos, blast_r, float(rk["damage"]), float(rk["knockback"]), true)

@@ -36,9 +36,17 @@ uniform vec3 alpine_pebble_color : source_color = vec3(0.40, 0.42, 0.46);
 uniform float wetness_factor : hint_range(0.0, 1.0) = 0.0;
 uniform float cliff_slope_threshold = 0.075;
 
+// Per-Tile Persistent Destruction & Tire Displacement Overlay
+uniform bool has_deform_tex = false;
+uniform sampler2D deform_tex : filter_linear, repeat_disable;
+uniform vec2 tile_uv_min = vec2(0.0, 0.0);
+uniform vec2 tile_uv_span = vec2(0.015625, 0.015625);
+
 varying vec3 v_world_pos;
 varying vec4 v_biome_weights; // r: jungle, g: mountain, b: glacier, a: foothills
 varying vec2 v_hydro_climate; // x: river_factor, y: moisture
+varying vec2 v_deform_meta;   // x: height_delta_m
+varying vec2 v_face_uv;       // Cube-face (u, v) in [-1, 1]
 
 float facet_hash(vec3 p) {
 	vec3 fp = floor(p * 0.22);
@@ -46,10 +54,20 @@ float facet_hash(vec3 p) {
 	return fract(abs(h));
 }
 
+float magma_crack_pattern(vec3 p) {
+	float c1 = abs(sin(p.x * 0.42 + cos(p.z * 0.37) * 1.6) + cos(p.z * 0.45 - sin(p.y * 0.39) * 1.4));
+	float c2 = abs(sin((p.x - p.z) * 0.85 + p.y * 0.55));
+	float line1 = 1.0 - smoothstep(0.0, 0.22, c1);
+	float line2 = 1.0 - smoothstep(0.0, 0.16, c2);
+	return clamp(max(line1, line2 * 0.7), 0.0, 1.0);
+}
+
 void vertex() {
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_biome_weights = COLOR;
 	v_hydro_climate = UV2;
+	v_deform_meta = CUSTOM0.xy;
+	v_face_uv = UV * 0.25;
 }
 
 void fragment() {
@@ -143,14 +161,105 @@ void fragment() {
 	// Geometric Facet Ambient Occlusion
 	final_albedo *= facet_ao;
 
-	// --- 5. DYNAMIC WEATHER WETNESS ---
-	float eff_wetness = clamp(wetness_factor + wet_shore * 0.75, 0.0, 1.0);
+	// --- 5. PERSISTENT EXCAVATION STRATA, MAGMA BEDROCK & TIRE TRACK DISPLACEMENT ---
+	float delta_h = v_deform_meta.x;
+	float rough = 0.90;
+	float spec = 0.08;
+	vec3 emissive_out = vec3(0.0);
+
+	// Subsurface geological strata exposed in craters
+	if (delta_h < -0.06) {
+		float excav_t = smoothstep(0.06, 0.95, -delta_h);
+		float deep_t = smoothstep(3.0, 18.0, -delta_h);
+		float strata_sub = smoothstep(-0.4, 0.4, sin(altitude * 0.72 + macro_var * 2.2)) * 0.35 + 0.35;
+		vec3 subsoil_col = jungle_soil_color * v_biome_weights.r
+						 + mountain_rock_dark * v_biome_weights.g
+						 + glacier_ice_dark * v_biome_weights.b
+						 + desert_sandstone_dark * v_biome_weights.a;
+		subsoil_col = mix(subsoil_col, vec3(0.24, 0.22, 0.21) * (0.75 + strata_sub * 0.5), deep_t);
+		vec3 basalt_col = vec3(0.11, 0.11, 0.13) * (0.8 + strata_sub * 0.4);
+		float basalt_t = smoothstep(20.0, 48.0, -delta_h);
+		vec3 crater_rock = mix(subsoil_col, basalt_col, basalt_t);
+		final_albedo = mix(final_albedo, crater_rock * facet_ao, excav_t * 0.78);
+		rough = mix(rough, 0.96, excav_t);
+	}
+
+	// Deep crust magma fissures near planetary bedrock limit (-68m)
+	float bedrock_heat = max(smoothstep(44.0, 64.0, -altitude), smoothstep(42.0, 62.0, -delta_h));
+	if (bedrock_heat > 0.02) {
+		float cracks = magma_crack_pattern(v_world_pos);
+		vec3 magma_glow = mix(vec3(0.85, 0.18, 0.02), vec3(1.0, 0.58, 0.12), cracks);
+		final_albedo = mix(final_albedo, vec3(0.07, 0.06, 0.06), bedrock_heat * 0.85);
+		emissive_out = magma_glow * cracks * bedrock_heat * 1.85;
+	}
+
+	// Sub-meter tire rut / lateral berm / blast scorch texture overlay + normal perturbation
+	float extra_wet = 0.0;
+	if (has_deform_tex) {
+		vec2 t_uv = clamp((v_face_uv - tile_uv_min) / max(tile_uv_span, vec2(0.00001)), vec2(0.0), vec2(1.0));
+		vec4 def = texture(deform_tex, t_uv);
+		float rut = def.r;
+		float berm = def.g;
+		float scorch = def.b;
+		float churn = def.a;
+
+		if (rut > 0.01 || berm > 0.01 || scorch > 0.01 || churn > 0.01) {
+			float step_uv = 1.0 / 128.0;
+			vec4 d_r = texture(deform_tex, clamp(t_uv + vec2(step_uv, 0.0), vec2(0.0), vec2(1.0)));
+			vec4 d_l = texture(deform_tex, clamp(t_uv - vec2(step_uv, 0.0), vec2(0.0), vec2(1.0)));
+			vec4 d_u = texture(deform_tex, clamp(t_uv + vec2(0.0, step_uv), vec2(0.0), vec2(1.0)));
+			vec4 d_d = texture(deform_tex, clamp(t_uv - vec2(0.0, step_uv), vec2(0.0), vec2(1.0)));
+
+			float h_r = d_r.g * 0.22 - d_r.r * 0.46;
+			float h_l = d_l.g * 0.22 - d_l.r * 0.46;
+			float h_u = d_u.g * 0.22 - d_u.r * 0.46;
+			float h_d = d_d.g * 0.22 - d_d.r * 0.46;
+			vec2 grad_uv = vec2(h_l - h_r, h_d - h_u) * 1.15;
+
+			vec2 duv_dx = dFdx(t_uv);
+			vec2 duv_dy = dFdy(t_uv);
+			float det = duv_dx.x * duv_dy.y - duv_dx.y * duv_dy.x;
+			if (abs(det) > 1e-8) {
+				vec3 dp_dx = dFdx(VERTEX);
+				vec3 dp_dy = dFdy(VERTEX);
+				vec3 tan_u_v = (dp_dx * duv_dy.y - dp_dy * duv_dx.y) / det;
+				vec3 tan_v_v = (-dp_dx * duv_dy.x + dp_dy * duv_dx.x) / det;
+				tan_u_v = tan_u_v - flat_view_normal * dot(tan_u_v, flat_view_normal);
+				tan_v_v = tan_v_v - flat_view_normal * dot(tan_v_v, flat_view_normal);
+				float lu = length(tan_u_v);
+				float lv = length(tan_v_v);
+				if (lu > 1e-5 && lv > 1e-5) {
+					vec3 pert_n = flat_view_normal + (tan_u_v / lu) * grad_uv.x + (tan_v_v / lv) * grad_uv.y;
+					NORMAL = normalize(pert_n);
+				}
+			}
+
+			vec3 churn_col = jungle_soil_color * v_biome_weights.r
+						   + alpine_pebble_color * v_biome_weights.g
+						   + vec3(0.56, 0.74, 0.86) * v_biome_weights.b
+						   + desert_sandstone_dark * v_biome_weights.a;
+
+			// Packed tread tracks & subtle recessed rut shading
+			final_albedo = mix(final_albedo, churn_col * facet_ao, clamp(churn * 0.32 + rut * 0.20, 0.0, 0.48));
+			final_albedo *= (1.0 - rut * 0.16);
+
+			// Subtle displaced loose soil/snow edges along heavy tire ruts
+			vec3 berm_col = mix(churn_col, final_albedo * 1.08, 0.50);
+			final_albedo = mix(final_albedo, berm_col, clamp(berm * 0.24, 0.0, 0.32));
+
+			// Blast soot & burnt rubber skid marks
+			final_albedo = mix(final_albedo, vec3(0.06, 0.055, 0.05), clamp(scorch * 0.60, 0.0, 0.66));
+			extra_wet = clamp(rut * 0.12 * v_biome_weights.r, 0.0, 0.16);
+			rough = mix(rough, 0.94, scorch * 0.7);
+		}
+	}
+
+	// --- 6. DYNAMIC WEATHER WETNESS ---
+	float eff_wetness = clamp(wetness_factor + wet_shore * 0.75 + extra_wet, 0.0, 1.0);
 	if (wetness_factor > 0.01) {
 		final_albedo *= (1.0 - wetness_factor * 0.22);
 	}
 
-	float rough = 0.90;
-	float spec = 0.08;
 	if (v_biome_weights.b > 0.3 && cliff_blend < 0.5) {
 		rough = mix(rough, 0.34, v_biome_weights.b * 0.65);
 		spec = mix(spec, 0.32, v_biome_weights.b * 0.65);
@@ -161,6 +270,7 @@ void fragment() {
 	}
 
 	ALBEDO = final_albedo;
+	EMISSION = emissive_out;
 	ROUGHNESS = rough;
 	METALLIC = 0.0;
 	SPECULAR = spec;

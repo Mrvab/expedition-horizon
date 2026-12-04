@@ -159,9 +159,18 @@ var noise_temperature: FastNoiseLite
 
 var world_seed: int = 42
 var _scenic_start_dir_cache: Vector3 = Vector3.ZERO
+var destruction_manager: RefCounted = null
 
 func _init(seed_val: int = 42) -> void:
 	world_seed = seed_val
+	_setup_noises()
+
+func set_destruction_manager(dm: RefCounted) -> void:
+	destruction_manager = dm
+
+func set_seed(new_seed: int) -> void:
+	world_seed = new_seed
+	_scenic_start_dir_cache = Vector3.ZERO
 	_setup_noises()
 
 func _setup_noises() -> void:
@@ -262,9 +271,38 @@ func get_river_factor_3d(dir: Vector3) -> float:
 	return raw * raw * (3.0 - 2.0 * raw)
 
 ## Computes continuous radial ground elevation (in meters above PLANET_RADIUS)
-## along unit sphere direction vector 'dir'.
+## along unit sphere direction vector 'dir', including persistent terrain destruction.
 func get_height_3d(dir: Vector3) -> float:
 	var unit_dir: Vector3 = dir.normalized()
+	var base_h: float = get_base_height_3d(unit_dir)
+	if destruction_manager != null:
+		return destruction_manager.apply_height_deformation(unit_dir, base_h)
+	return base_h
+
+## Computes pristine procedural geological ground elevation prior to destruction deltas.
+func get_base_height_3d(dir: Vector3) -> float:
+	var unit_dir: Vector3 = dir.normalized()
+	var temp: float = get_temperature_3d(unit_dir)
+	var moist: float = get_moisture_3d(unit_dir)
+	var river_f: float = get_river_factor_3d(unit_dir)
+	return _compute_base_height_with_climate(unit_dir, temp, moist, river_f)
+
+## Fast single-pass terrain vertex query computing height, biome weights, river, and moisture once.
+func sample_base_vertex_3d(dir: Vector3) -> Dictionary:
+	var unit_dir: Vector3 = dir.normalized()
+	var temp: float = get_temperature_3d(unit_dir)
+	var moist: float = get_moisture_3d(unit_dir)
+	var river_f: float = get_river_factor_3d(unit_dir)
+	var bh: float = _compute_base_height_with_climate(unit_dir, temp, moist, river_f)
+	var w: Dictionary = _compute_biome_weights_with_climate(unit_dir, bh, temp, moist, river_f)
+	return {
+		"base_height": bh,
+		"weights": w,
+		"river_factor": river_f,
+		"moisture": moist,
+	}
+
+func _compute_base_height_with_climate(unit_dir: Vector3, temp: float, moist: float, river_f: float) -> float:
 	var p: Vector3 = unit_dir * PLANET_RADIUS
 
 	# 1. Continental landmasses & coastal shelves
@@ -293,8 +331,6 @@ func get_height_3d(dir: Vector3) -> float:
 	var mtn_h: float = ridge_val * 72.0 * mtn_mask
 
 	# 4. Terraced Sandstone Mesas & Canyon Benches (strongest in arid warm Foothills)
-	var temp: float = get_temperature_3d(unit_dir)
-	var moist: float = get_moisture_3d(unit_dir)
 	var arid_mask: float = clampf((-moist + 0.10) * 1.35, 0.0, 1.0) * clampf((temp + 0.35) * 1.4, 0.0, 1.0) * ocean_t
 	var mesa_n: float = clampf(noise_mesa.get_noise_3dv(p) * 0.5 + 0.5, 0.0, 1.0)
 	var mesa_steps: float = 3.0
@@ -317,10 +353,9 @@ func get_height_3d(dir: Vector3) -> float:
 		raw_h = maxf(raw_h, lerpf(raw_h, shelf_floor, shelf_t * 0.85))
 
 	# 7. Domain-Warped Winding River & Gorge Carving (only across lowlands & mid valleys)
-	var river_f: float = get_river_factor_3d(unit_dir)
 	if river_f > 0.01:
 		var valley_mask: float = _smoothstep(0.25, 0.78, ocean_t) * (1.0 - _smoothstep(44.0, 66.0, raw_h))
-		var target_bed: float = WATER_LEVEL - 1.55 if raw_h < 30.0 else raw_h - 11.5
+		var target_bed: float = lerpf(WATER_LEVEL - 1.55, raw_h - 11.5, _smoothstep(24.0, 36.0, raw_h))
 		raw_h = lerpf(raw_h, minf(raw_h, target_bed), river_f * valley_mask * (1.0 - landmark_land_boost * 0.85))
 
 	# 8. Planetary Landmark Turnaround Plazas (quintic smootherstep, wide drivable approaches)
@@ -416,8 +451,11 @@ func get_biome_weights_3d(dir: Vector3, height_override: float = -9999.0) -> Dic
 	var unit_dir: Vector3 = dir.normalized()
 	var temp: float = get_temperature_3d(unit_dir)
 	var moist: float = get_moisture_3d(unit_dir)
+	var river_f: float = get_river_factor_3d(unit_dir)
 	var h: float = height_override if height_override > -9900.0 else get_height_3d(unit_dir)
+	return _compute_biome_weights_with_climate(unit_dir, h, temp, moist, river_f)
 
+func _compute_biome_weights_with_climate(_unit_dir: Vector3, h: float, temp: float, moist: float, river_f: float) -> Dictionary:
 	# Glacier weight: polar cold (< -0.08) or frigid high peaks (> 68m & cool)
 	var glacier_w: float = clampf((-temp - 0.06) * 1.75, 0.0, 1.0)
 	if h > 70.0 and temp < 0.02:
@@ -427,7 +465,6 @@ func get_biome_weights_3d(dir: Vector3, height_override: float = -9999.0) -> Dic
 	var mtn_w: float = clampf((h - 39.0) / 18.0, 0.0, 1.0) * (1.0 - glacier_w * 0.90)
 
 	# Jungle weight: warm temperatures & humid river/lowland basins
-	var river_f: float = get_river_factor_3d(unit_dir)
 	var eff_moist: float = clampf(moist + river_f * 0.42, -1.0, 1.0)
 	var jungle_w: float = clampf((temp + 0.12) * 1.45, 0.0, 1.0) * clampf((eff_moist + 0.22) * 1.38, 0.0, 1.0) * (1.0 - mtn_w * 0.78) * (1.0 - glacier_w)
 

@@ -4,10 +4,49 @@ extends Node3D
 ## TerrainChunk
 ## Procedurally generates a seamless spherical heightmap mesh, faceted local water surface,
 ## physics collider, and biome vegetation for a sector of the Cube-Sphere planet.
-## Completely thread-safe and runs concurrently on WorkerThreadPool.
+## Supports 3 adaptive LODs (MACRO_COARSE 24x24, MACRO_MEDIUM 48x48, SUBTILED 8x8 micro-tiles)
+## with power-of-2 boundary edge stitching and persistent destruction deformation overlays.
 
 const BiomeManagerClass = preload("res://scripts/world/biome_manager.gd")
 const VegetationSpawnerClass = preload("res://scripts/world/vegetation_spawner.gd")
+const PlanetDestructionClass = preload("res://scripts/world/planet_destruction_manager.gd")
+
+enum LODMode {
+	MACRO_COARSE,
+	MACRO_MEDIUM,
+	SUBTILED
+}
+
+const SUBTILES_PER_SIDE: int = 8
+const SUBTILE_MAX_SUBS: int = 48
+
+class SubTileData:
+	extends RefCounted
+	var sx: int = 0
+	var sy: int = 0
+	var mesh_inst: MeshInstance3D = null
+	var static_body: StaticBody3D = null
+	var col_shape: CollisionShape3D = null
+	var deform_mat: ShaderMaterial = null
+	var deform_img: Image = null
+	var deform_tex: ImageTexture = null
+
+	var base_ready: bool = false
+	var base_subs: int = 0
+	var base_dirs: PackedVector3Array = PackedVector3Array()
+	var base_heights: PackedFloat32Array = PackedFloat32Array()
+	var base_colors: PackedColorArray = PackedColorArray()
+	var base_uvs: PackedVector2Array = PackedVector2Array()
+	var base_uvs2: PackedVector2Array = PackedVector2Array()
+
+	var current_subs: int = 0
+	var planned_subs: int = 0
+	var last_edge_segs: Vector4i = Vector4i(-1, -1, -1, -1)
+	var col_active: bool = false
+	var center_world: Vector3 = Vector3.ZERO
+	var cached_verts: PackedVector3Array = PackedVector3Array()
+	var cached_indices: PackedInt32Array = PackedInt32Array()
+	var has_water_dip: bool = false
 
 # Chunk coordinates on Cube-Sphere
 var face_index: int = 0
@@ -21,6 +60,7 @@ var water_mesh_instance: MeshInstance3D
 var static_body: StaticBody3D
 var collision_shape: CollisionShape3D
 var veg_spawner: VegetationSpawner
+var subtiles_container: Node3D
 
 var cached_verts: PackedVector3Array
 var cached_normals: PackedVector3Array
@@ -29,8 +69,15 @@ var collision_active: bool = false
 var has_vegetation: bool = false
 var chunk_center_world: Vector3 = Vector3.ZERO
 
+var lod_mode: LODMode = LODMode.MACRO_COARSE
+var subtiles: Dictionary = {} # Vector2i(sx, sy) -> SubTileData
+var subtiles_visible: bool = false
+var has_water_surface: bool = false
+
 static var terrain_shader_mat: ShaderMaterial
 static var water_shader_mat: ShaderMaterial
+static var _active_deform_mats: Array[ShaderMaterial] = []
+static var _current_wetness: float = 0.0
 
 static func _get_material() -> ShaderMaterial:
 	if not terrain_shader_mat:
@@ -38,7 +85,34 @@ static func _get_material() -> ShaderMaterial:
 		terrain_shader_mat.shader = load("res://assets/shaders/terrain_biome.gdshader")
 		terrain_shader_mat.set_shader_parameter("planet_radius", BiomeManagerClass.PLANET_RADIUS)
 		terrain_shader_mat.set_shader_parameter("water_level", BiomeManagerClass.WATER_LEVEL)
+		terrain_shader_mat.set_shader_parameter("has_deform_tex", false)
+		terrain_shader_mat.set_shader_parameter("wetness_factor", _current_wetness)
 	return terrain_shader_mat
+
+static func _create_subtile_deform_material(u_min: float, v_min: float, uv_span: float, tex: Texture2D) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = _get_material().shader
+	mat.set_shader_parameter("planet_radius", BiomeManagerClass.PLANET_RADIUS)
+	mat.set_shader_parameter("water_level", BiomeManagerClass.WATER_LEVEL)
+	mat.set_shader_parameter("wetness_factor", _current_wetness)
+	mat.set_shader_parameter("has_deform_tex", true)
+	mat.set_shader_parameter("deform_tex", tex)
+	mat.set_shader_parameter("tile_uv_min", Vector2(u_min, v_min))
+	mat.set_shader_parameter("tile_uv_span", Vector2(uv_span, uv_span))
+	_active_deform_mats.append(mat)
+	return mat
+
+static func set_wetness_factor(wet: float) -> void:
+	_current_wetness = wet
+	var base_mat := _get_material()
+	if base_mat:
+		base_mat.set_shader_parameter("wetness_factor", wet)
+	for i in range(_active_deform_mats.size() - 1, -1, -1):
+		var m: ShaderMaterial = _active_deform_mats[i]
+		if is_instance_valid(m):
+			m.set_shader_parameter("wetness_factor", wet)
+		else:
+			_active_deform_mats.remove_at(i)
 
 static func _get_water_material() -> ShaderMaterial:
 	if not water_shader_mat:
@@ -76,6 +150,11 @@ func _setup_nodes() -> void:
 	collision_shape.name = "CollisionShape"
 	static_body.add_child(collision_shape)
 
+	subtiles_container = Node3D.new()
+	subtiles_container.name = "SubTiles"
+	subtiles_container.visible = false
+	add_child(subtiles_container)
+
 	if not veg_spawner:
 		veg_spawner = VegetationSpawner.new()
 		veg_spawner.name = "VegetationSpawner"
@@ -95,7 +174,81 @@ static func get_cube_point(f_idx: int, u: float, v: float) -> Vector3:
 		5: return Vector3(u, -1.0, v)       # -Y (South Pole)
 	return Vector3(u, v, 1.0)
 
-## Pure thread-safe data generation for a Cube-Sphere chunk
+static func _sample_snapshot_delta(
+	u_val: float,
+	v_val: float,
+	u_min: float,
+	v_min: float,
+	c_span: float,
+	deform_snapshot: Dictionary
+) -> float:
+	if deform_snapshot.is_empty():
+		return 0.0
+	var st_dict: Dictionary = deform_snapshot.get("subtiles", {})
+	if st_dict.is_empty():
+		return 0.0
+	var tile_span: float = c_span / float(SUBTILES_PER_SIDE)
+	var rel_u: float = clampf((u_val - u_min) / tile_span, 0.0, float(SUBTILES_PER_SIDE) - 0.0001)
+	var rel_v: float = clampf((v_val - v_min) / tile_span, 0.0, float(SUBTILES_PER_SIDE) - 0.0001)
+	var sx: int = clampi(int(floor(rel_u)), 0, SUBTILES_PER_SIDE - 1)
+	var sy: int = clampi(int(floor(rel_v)), 0, SUBTILES_PER_SIDE - 1)
+	var st_entry: Dictionary = st_dict.get(Vector2i(sx, sy), {})
+	if st_entry.is_empty() or not bool(st_entry.get("has_height", false)):
+		return 0.0
+	var h_arr: PackedFloat32Array = st_entry["height_delta"]
+	var lu: float = rel_u - float(sx)
+	var lv: float = rel_v - float(sy)
+	return PlanetDestructionClass.sample_tile_height_delta_bilinear(h_arr, lu, lv)
+
+static func _compute_normals_and_indices(
+	verts: PackedVector3Array,
+	subs: int,
+	normals_out: PackedVector3Array,
+	indices_out: PackedInt32Array
+) -> void:
+	var vert_count_per_side: int = subs + 1
+	normals_out.resize(verts.size())
+	for iv in range(vert_count_per_side):
+		var iv_prev: int = maxi(0, iv - 1) * vert_count_per_side
+		var iv_next: int = mini(vert_count_per_side - 1, iv + 1) * vert_count_per_side
+		var iv_cur: int = iv * vert_count_per_side
+		for iu in range(vert_count_per_side):
+			var iu_prev: int = maxi(0, iu - 1)
+			var iu_next: int = mini(vert_count_per_side - 1, iu + 1)
+			var index: int = iv_cur + iu
+			var tan_u: Vector3 = verts[iv_cur + iu_next] - verts[iv_cur + iu_prev]
+			var tan_v: Vector3 = verts[iv_next + iu] - verts[iv_prev + iu]
+			var n: Vector3 = tan_u.cross(tan_v).normalized()
+			if n.dot(verts[index]) < 0.0:
+				n = -n
+			normals_out[index] = n
+
+	indices_out.resize(subs * subs * 6)
+	var idx: int = 0
+	for iv in range(subs):
+		for iu in range(subs):
+			var i0: int = iv * vert_count_per_side + iu
+			var i1: int = i0 + 1
+			var i2: int = (iv + 1) * vert_count_per_side + iu
+			var i3: int = i2 + 1
+			var test_n: Vector3 = (verts[i1] - verts[i0]).cross(verts[i2] - verts[i0])
+			if test_n.dot(verts[i0]) >= 0.0:
+				indices_out[idx] = i0
+				indices_out[idx + 1] = i2
+				indices_out[idx + 2] = i1
+				indices_out[idx + 3] = i1
+				indices_out[idx + 4] = i2
+				indices_out[idx + 5] = i3
+			else:
+				indices_out[idx] = i0
+				indices_out[idx + 1] = i1
+				indices_out[idx + 2] = i2
+				indices_out[idx + 3] = i1
+				indices_out[idx + 4] = i3
+				indices_out[idx + 5] = i2
+			idx += 6
+
+## Pure thread-safe data generation for a Cube-Sphere macro chunk
 static func build_chunk_data(
 	f_idx: int,
 	cx: int,
@@ -104,7 +257,8 @@ static func build_chunk_data(
 	subs: int,
 	biome_mgr: BiomeManagerClass,
 	is_near_player: bool,
-	build_landmarks: bool = true
+	build_landmarks: bool = true,
+	deform_snapshot: Dictionary = {}
 ) -> Dictionary:
 	var u_step_span: float = 2.0 / float(c_per_face)
 	var v_step_span: float = 2.0 / float(c_per_face)
@@ -122,6 +276,7 @@ static func build_chunk_data(
 	var colors: PackedColorArray = PackedColorArray()
 	var uvs: PackedVector2Array = PackedVector2Array()
 	var uvs2: PackedVector2Array = PackedVector2Array()
+	var custom0: PackedFloat32Array = PackedFloat32Array()
 	var indices: PackedInt32Array = PackedInt32Array()
 
 	verts.resize(total_verts)
@@ -129,16 +284,23 @@ static func build_chunk_data(
 	colors.resize(total_verts)
 	uvs.resize(total_verts)
 	uvs2.resize(total_verts)
+	custom0.resize(total_verts * 2)
 
 	var center_u: float = (u_min + u_max) * 0.5
 	var center_v: float = (v_min + v_max) * 0.5
 	var center_cube: Vector3 = get_cube_point(f_idx, center_u, center_v)
 	var center_dir: Vector3 = center_cube.normalized()
-	var chunk_center: Vector3 = center_dir * (BiomeManagerClass.PLANET_RADIUS + biome_mgr.get_height_3d(center_dir))
+	var center_base_h: float = biome_mgr.get_base_height_3d(center_dir) if biome_mgr.has_method("get_base_height_3d") else biome_mgr.get_height_3d(center_dir)
+	var center_delta: float = _sample_snapshot_delta(center_u, center_v, u_min, v_min, u_step_span, deform_snapshot)
+	var center_h: float = clampf(center_base_h + center_delta, PlanetDestructionClass.BEDROCK_ELEVATION, PlanetDestructionClass.MAX_TERRAIN_ELEVATION) if not deform_snapshot.is_empty() else biome_mgr.get_height_3d(center_dir)
+	var chunk_center: Vector3 = center_dir * (BiomeManagerClass.PLANET_RADIUS + center_h)
 
 	var has_water: bool = false
+	var use_snapshot: bool = not deform_snapshot.is_empty()
+	var has_base_h: bool = biome_mgr.has_method("get_base_height_3d")
+	var has_fast_sample: bool = biome_mgr.has_method("sample_base_vertex_3d")
 
-	# Pass 1: Spherical vertex positions, biome weights, river/moisture metadata
+	# Pass 1: Spherical vertex positions, biome weights, river/moisture metadata, deform delta
 	for iv in range(vert_count_per_side):
 		var v_ratio: float = float(iv) / float(subs)
 		var v_val: float = lerpf(v_min, v_max, v_ratio)
@@ -151,78 +313,58 @@ static func build_chunk_data(
 			var cube_p: Vector3 = get_cube_point(f_idx, u_val, v_val)
 			var sphere_dir: Vector3 = cube_p.normalized()
 
-			var h: float = biome_mgr.get_height_3d(sphere_dir)
+			var h: float
+			var delta: float = 0.0
+			var w: Dictionary
+			var river_f: float
+			var moist: float
+			if has_fast_sample:
+				var sv: Dictionary = biome_mgr.sample_base_vertex_3d(sphere_dir)
+				var base_h: float = float(sv["base_height"])
+				if use_snapshot:
+					delta = _sample_snapshot_delta(u_val, v_val, u_min, v_min, u_step_span, deform_snapshot)
+					h = clampf(base_h + delta, PlanetDestructionClass.BEDROCK_ELEVATION, PlanetDestructionClass.MAX_TERRAIN_ELEVATION)
+				else:
+					h = biome_mgr.get_height_3d(sphere_dir) if biome_mgr.destruction_manager != null else base_h
+					delta = h - base_h
+				w = sv["weights"]
+				river_f = float(sv["river_factor"])
+				moist = float(sv["moisture"])
+			else:
+				if use_snapshot and has_base_h:
+					var base_h2: float = biome_mgr.get_base_height_3d(sphere_dir)
+					delta = _sample_snapshot_delta(u_val, v_val, u_min, v_min, u_step_span, deform_snapshot)
+					h = clampf(base_h2 + delta, PlanetDestructionClass.BEDROCK_ELEVATION, PlanetDestructionClass.MAX_TERRAIN_ELEVATION)
+				else:
+					h = biome_mgr.get_height_3d(sphere_dir)
+					if has_base_h:
+						delta = h - biome_mgr.get_base_height_3d(sphere_dir)
+				w = biome_mgr.get_biome_weights_3d(sphere_dir, h)
+				river_f = biome_mgr.get_river_factor_3d(sphere_dir)
+				moist = biome_mgr.get_moisture_3d(sphere_dir)
+
 			if h < BiomeManagerClass.WATER_LEVEL + 0.65:
 				has_water = true
 
-			var w: Dictionary = biome_mgr.get_biome_weights_3d(sphere_dir, h)
-			var river_f: float = biome_mgr.get_river_factor_3d(sphere_dir)
-			var moist: float = biome_mgr.get_moisture_3d(sphere_dir)
 			var vert_pos: Vector3 = sphere_dir * (BiomeManagerClass.PLANET_RADIUS + h)
 
 			verts[index] = vert_pos
 			uvs[index] = Vector2(u_val * 4.0, v_val * 4.0)
 			colors[index] = Color(w["jungle"], w["mountain"], w["glacier"], w["foothills"])
 			uvs2[index] = Vector2(river_f, moist)
+			custom0[index * 2] = delta
+			custom0[index * 2 + 1] = 0.0
 
-	# Pass 2: Normals via spherical tangent grid
-	for iv in range(vert_count_per_side):
-		var iv_prev: int = maxi(0, iv - 1) * vert_count_per_side
-		var iv_next: int = mini(vert_count_per_side - 1, iv + 1) * vert_count_per_side
-		var iv_cur: int = iv * vert_count_per_side
-
-		for iu in range(vert_count_per_side):
-			var iu_prev: int = maxi(0, iu - 1)
-			var iu_next: int = mini(vert_count_per_side - 1, iu + 1)
-			var index: int = iv_cur + iu
-
-			var p_l: Vector3 = verts[iv_cur + iu_prev]
-			var p_r: Vector3 = verts[iv_cur + iu_next]
-			var p_d: Vector3 = verts[iv_prev + iu]
-			var p_u: Vector3 = verts[iv_next + iu]
-
-			var tan_u: Vector3 = p_r - p_l
-			var tan_v: Vector3 = p_u - p_d
-			var n: Vector3 = tan_u.cross(tan_v).normalized()
-
-			if n.dot(verts[index]) < 0.0:
-				n = -n
-			normals[index] = n
-
-	# Pass 3: Triangles (outward facing winding for physics & rendering)
-	indices.resize(subs * subs * 6)
-	var idx: int = 0
-	for iv in range(subs):
-		for iu in range(subs):
-			var i0: int = iv * vert_count_per_side + iu
-			var i1: int = i0 + 1
-			var i2: int = (iv + 1) * vert_count_per_side + iu
-			var i3: int = i2 + 1
-
-			var test_n: Vector3 = (verts[i1] - verts[i0]).cross(verts[i2] - verts[i0])
-			if test_n.dot(verts[i0]) >= 0.0:
-				indices[idx] = i0
-				indices[idx + 1] = i2
-				indices[idx + 2] = i1
-				indices[idx + 3] = i1
-				indices[idx + 4] = i2
-				indices[idx + 5] = i3
-			else:
-				indices[idx] = i0
-				indices[idx + 1] = i1
-				indices[idx + 2] = i2
-				indices[idx + 3] = i1
-				indices[idx + 4] = i3
-				indices[idx + 5] = i2
-
-			idx += 6
+	# Pass 2 & 3: Normals and Triangles
+	_compute_normals_and_indices(verts, subs, normals, indices)
 
 	# Pass 4: Local Faceted Water Mesh if this chunk intersects WATER_LEVEL
 	var water_data: Dictionary = {}
 	if has_water:
-		water_data = _build_water_surface_data(f_idx, u_min, u_max, v_min, v_max, maxi(8, subs / 2))
+		water_data = _build_water_surface_data(f_idx, u_min, u_max, v_min, v_max, maxi(8, mini(24, subs / 2)))
 
 	# Pass 5: Vegetation & Landmark Data
+	var destroyed_veg: PackedByteArray = deform_snapshot.get("destroyed_veg_bits", PackedByteArray())
 	var veg_data: Dictionary = {}
 	if is_near_player:
 		veg_data = VegetationSpawnerClass.build_vegetation_data_spherical(
@@ -234,7 +376,8 @@ static func build_chunk_data(
 			verts,
 			normals,
 			subs,
-			false
+			false,
+			destroyed_veg
 		)
 	elif build_landmarks:
 		var lmarks: Array = VegetationSpawnerClass.get_chunk_landmarks_spherical(
@@ -251,17 +394,95 @@ static func build_chunk_data(
 		"face": f_idx,
 		"cx": cx,
 		"cy": cy,
+		"subs": subs,
 		"chunk_center": chunk_center,
 		"verts": verts,
 		"normals": normals,
 		"colors": colors,
 		"uvs": uvs,
 		"uvs2": uvs2,
+		"custom0": custom0,
 		"indices": indices,
 		"has_water": has_water,
 		"water_data": water_data,
 		"veg_data": veg_data,
 		"is_near_player": is_near_player
+	}
+
+## Thread-safe base-height/biome grid builder for a single ~37m micro-tile (base_subs = 24 or 48).
+static func build_subtile_base_data(
+	f_idx: int,
+	cx: int,
+	cy: int,
+	sx: int,
+	sy: int,
+	c_per_face: int,
+	biome_mgr: BiomeManagerClass,
+	base_subs: int = 48
+) -> Dictionary:
+	var c_span: float = 2.0 / float(c_per_face)
+	var t_span: float = c_span / float(SUBTILES_PER_SIDE)
+	var u0: float = -1.0 + float(cx) * c_span + float(sx) * t_span
+	var v0: float = -1.0 + float(cy) * c_span + float(sy) * t_span
+	var side: int = base_subs + 1
+	var total: int = side * side
+
+	var dirs := PackedVector3Array()
+	var heights := PackedFloat32Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	var uvs2 := PackedVector2Array()
+	dirs.resize(total)
+	heights.resize(total)
+	colors.resize(total)
+	uvs.resize(total)
+	uvs2.resize(total)
+
+	var has_base_h: bool = biome_mgr.has_method("get_base_height_3d")
+	var has_fast_sample: bool = biome_mgr.has_method("sample_base_vertex_3d")
+
+	for iv in range(side):
+		var vv: float = v0 + (float(iv) / float(base_subs)) * t_span
+		for iu in range(side):
+			var uu: float = u0 + (float(iu) / float(base_subs)) * t_span
+			var idx: int = iv * side + iu
+			var s_dir: Vector3 = get_cube_point(f_idx, uu, vv).normalized()
+			var bh: float
+			var w: Dictionary
+			var rf: float
+			var moist: float
+			if has_fast_sample:
+				var sv: Dictionary = biome_mgr.sample_base_vertex_3d(s_dir)
+				bh = float(sv["base_height"])
+				w = sv["weights"]
+				rf = float(sv["river_factor"])
+				moist = float(sv["moisture"])
+			else:
+				bh = biome_mgr.get_base_height_3d(s_dir) if has_base_h else biome_mgr.get_height_3d(s_dir)
+				w = biome_mgr.get_biome_weights_3d(s_dir, bh)
+				rf = biome_mgr.get_river_factor_3d(s_dir)
+				moist = biome_mgr.get_moisture_3d(s_dir)
+
+			dirs[idx] = s_dir
+			heights[idx] = bh
+			colors[idx] = Color(w["jungle"], w["mountain"], w["glacier"], w["foothills"])
+			uvs[idx] = Vector2(uu * 4.0, vv * 4.0)
+			uvs2[idx] = Vector2(rf, moist)
+
+	var c_dir: Vector3 = get_cube_point(f_idx, u0 + t_span * 0.5, v0 + t_span * 0.5).normalized()
+	var c_bh: float = biome_mgr.get_base_height_3d(c_dir) if has_base_h else biome_mgr.get_height_3d(c_dir)
+	var center_w: Vector3 = c_dir * (BiomeManagerClass.PLANET_RADIUS + c_bh)
+
+	return {
+		"sx": sx,
+		"sy": sy,
+		"base_subs": base_subs,
+		"center_world": center_w,
+		"dirs": dirs,
+		"heights": heights,
+		"colors": colors,
+		"uvs": uvs,
+		"uvs2": uvs2,
 	}
 
 static func _build_water_surface_data(f_idx: int, u_min: float, u_max: float, v_min: float, v_max: float, w_subs: int) -> Dictionary:
@@ -310,6 +531,32 @@ static func _build_water_surface_data(f_idx: int, u_min: float, u_max: float, v_
 		"indices": w_idx
 	}
 
+static func _make_array_mesh(
+	verts: PackedVector3Array,
+	normals: PackedVector3Array,
+	uvs: PackedVector2Array,
+	uvs2: PackedVector2Array,
+	colors: PackedColorArray,
+	custom0: PackedFloat32Array,
+	indices: PackedInt32Array
+) -> ArrayMesh:
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_TEX_UV2] = uvs2
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var flags: int = 0
+	if custom0.size() == verts.size() * 2:
+		arrays[Mesh.ARRAY_CUSTOM0] = custom0
+		flags = Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
+	return mesh
+
 ## Applies pre-computed chunk data to SceneTree
 func apply_chunk_data(data: Dictionary, enable_collision: bool = true) -> void:
 	_setup_nodes()
@@ -321,43 +568,67 @@ func apply_chunk_data(data: Dictionary, enable_collision: bool = true) -> void:
 	cached_normals = normals
 	cached_indices = indices
 	chunk_center_world = data.get("chunk_center", Vector3.ZERO)
+	subdivisions = int(data.get("subs", subdivisions))
+	lod_mode = LODMode.MACRO_MEDIUM if subdivisions >= 48 else LODMode.MACRO_COARSE
 
-	var arrays: Array = []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_TEX_UV] = data["uvs"]
-	arrays[Mesh.ARRAY_TEX_UV2] = data["uvs2"]
-	arrays[Mesh.ARRAY_COLOR] = data["colors"]
-	arrays[Mesh.ARRAY_INDEX] = indices
-
-	var mesh: ArrayMesh = ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	mesh_instance.mesh = mesh
+	var custom0: PackedFloat32Array = data.get("custom0", PackedFloat32Array())
+	mesh_instance.mesh = _make_array_mesh(verts, normals, data["uvs"], data["uvs2"], data["colors"], custom0, indices)
 
 	var w_data: Dictionary = data.get("water_data", {})
 	if not w_data.is_empty():
-		var w_arrays: Array = []
-		w_arrays.resize(Mesh.ARRAY_MAX)
-		w_arrays[Mesh.ARRAY_VERTEX] = w_data["verts"]
-		w_arrays[Mesh.ARRAY_NORMAL] = w_data["normals"]
-		w_arrays[Mesh.ARRAY_TEX_UV] = w_data["uvs"]
-		w_arrays[Mesh.ARRAY_INDEX] = w_data["indices"]
-		var w_mesh := ArrayMesh.new()
-		w_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, w_arrays)
-		water_mesh_instance.mesh = w_mesh
-		water_mesh_instance.visible = true
+		_apply_water_data(w_data)
 	else:
 		water_mesh_instance.mesh = null
 		water_mesh_instance.visible = false
+		has_water_surface = false
 
-	if enable_collision:
+	if enable_collision and not subtiles_visible:
 		build_collision()
 
 	var veg_data: Dictionary = data.get("veg_data", {})
 	if veg_spawner and not veg_data.is_empty():
 		veg_spawner.apply_vegetation_data(veg_data)
 		has_vegetation = not veg_data.get("culled", false)
+
+func _apply_water_data(w_data: Dictionary) -> void:
+	var w_arrays: Array = []
+	w_arrays.resize(Mesh.ARRAY_MAX)
+	w_arrays[Mesh.ARRAY_VERTEX] = w_data["verts"]
+	w_arrays[Mesh.ARRAY_NORMAL] = w_data["normals"]
+	w_arrays[Mesh.ARRAY_TEX_UV] = w_data["uvs"]
+	w_arrays[Mesh.ARRAY_INDEX] = w_data["indices"]
+	var w_mesh := ArrayMesh.new()
+	w_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, w_arrays)
+	water_mesh_instance.mesh = w_mesh
+	water_mesh_instance.visible = true
+	has_water_surface = true
+
+## Ensures chunk-local water surface exists when a crater dips below WATER_LEVEL + 0.65
+func ensure_water_mesh() -> void:
+	if has_water_surface:
+		return
+	_setup_nodes()
+	var u_step: float = 2.0 / float(chunks_per_face)
+	var u_min: float = -1.0 + float(chunk_cx) * u_step
+	var v_min: float = -1.0 + float(chunk_cy) * u_step
+	var w_data: Dictionary = _build_water_surface_data(face_index, u_min, u_min + u_step, v_min, v_min + u_step, 16)
+	_apply_water_data(w_data)
+
+func apply_macro_mesh_only(data: Dictionary, enable_collision: bool) -> void:
+	_setup_nodes()
+	cached_verts = data["verts"]
+	cached_normals = data["normals"]
+	cached_indices = data["indices"]
+	chunk_center_world = data.get("chunk_center", chunk_center_world)
+	subdivisions = int(data.get("subs", subdivisions))
+	var custom0: PackedFloat32Array = data.get("custom0", PackedFloat32Array())
+	mesh_instance.mesh = _make_array_mesh(cached_verts, cached_normals, data["uvs"], data["uvs2"], data["colors"], custom0, cached_indices)
+	var w_data: Dictionary = data.get("water_data", {})
+	if not w_data.is_empty():
+		_apply_water_data(w_data)
+	if enable_collision and not subtiles_visible:
+		collision_active = false
+		build_collision()
 
 func apply_vegetation_only(veg_data: Dictionary) -> void:
 	if veg_spawner and not veg_data.is_empty():
@@ -370,9 +641,16 @@ func clear_vegetation_keep_landmarks() -> void:
 	has_vegetation = false
 
 func has_collision() -> bool:
+	if subtiles_visible:
+		for st in subtiles.values():
+			if (st as SubTileData).col_active:
+				return true
+		return false
 	return collision_active
 
 func build_collision() -> void:
+	if subtiles_visible:
+		return
 	if collision_active:
 		return
 	if cached_verts.size() > 0 and cached_indices.size() > 0:
@@ -380,10 +658,14 @@ func build_collision() -> void:
 			collision_shape = CollisionShape3D.new()
 			collision_shape.name = "CollisionShape"
 			static_body.add_child(collision_shape)
-		var faces: PackedVector3Array = PackedVector3Array()
-		faces.resize(cached_indices.size())
-		for i in range(cached_indices.size()):
-			faces[i] = cached_verts[cached_indices[i]]
+		var faces: PackedVector3Array
+		if subdivisions >= 48 and (subdivisions % 2) == 0:
+			faces = _extract_strided_col_faces(cached_verts, subdivisions, 2)
+		else:
+			faces = PackedVector3Array()
+			faces.resize(cached_indices.size())
+			for i in range(cached_indices.size()):
+				faces[i] = cached_verts[cached_indices[i]]
 
 		var shape: ConcavePolygonShape3D = ConcavePolygonShape3D.new()
 		shape.set_faces(faces)
@@ -392,22 +674,385 @@ func build_collision() -> void:
 	collision_active = true
 
 func remove_collision() -> void:
+	if subtiles_visible:
+		for st in subtiles.values():
+			var std: SubTileData = st
+			if std.col_active and std.col_shape:
+				std.col_shape.shape = null
+			std.col_active = false
 	if not collision_active:
 		return
 	if collision_shape:
 		collision_shape.shape = null
 	collision_active = false
 
+# ==============================================================================
+# ADAPTIVE 8x8 SUB-TILE MANAGEMENT & SEAMLESS LOD STITCHING
+# ==============================================================================
+
+func get_subtile_center_approx(sx: int, sy: int) -> Vector3:
+	var s_key := Vector2i(sx, sy)
+	if subtiles.has(s_key):
+		var st: SubTileData = subtiles[s_key]
+		if st.center_world != Vector3.ZERO:
+			return st.center_world
+	var c_span: float = 2.0 / float(chunks_per_face)
+	var t_span: float = c_span / float(SUBTILES_PER_SIDE)
+	var u_c: float = -1.0 + float(chunk_cx) * c_span + (float(sx) + 0.5) * t_span
+	var v_c: float = -1.0 + float(chunk_cy) * c_span + (float(sy) + 0.5) * t_span
+	return get_cube_point(face_index, u_c, v_c).normalized() * (BiomeManagerClass.PLANET_RADIUS + 20.0)
+
+func has_all_subtiles_ready() -> bool:
+	if subtiles.size() < SUBTILES_PER_SIDE * SUBTILES_PER_SIDE:
+		return false
+	for st in subtiles.values():
+		if not (st as SubTileData).base_ready:
+			return false
+	return true
+
+func get_or_create_subtile(sx: int, sy: int) -> SubTileData:
+	_setup_nodes()
+	var s_key := Vector2i(sx, sy)
+	if subtiles.has(s_key):
+		return subtiles[s_key]
+	var st := SubTileData.new()
+	st.sx = sx
+	st.sy = sy
+	st.mesh_inst = MeshInstance3D.new()
+	st.mesh_inst.name = "SubMesh_%d_%d" % [sx, sy]
+	st.mesh_inst.material_override = _get_material()
+	st.mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	subtiles_container.add_child(st.mesh_inst)
+
+	st.static_body = StaticBody3D.new()
+	st.static_body.name = "SubCol_%d_%d" % [sx, sy]
+	subtiles_container.add_child(st.static_body)
+
+	st.col_shape = CollisionShape3D.new()
+	st.col_shape.name = "Shape"
+	st.col_shape.disabled = not subtiles_visible
+	st.static_body.add_child(st.col_shape)
+
+	subtiles[s_key] = st
+	return st
+
+func apply_subtile_base_data(base_dict: Dictionary) -> void:
+	var sx: int = int(base_dict["sx"])
+	var sy: int = int(base_dict["sy"])
+	var st: SubTileData = get_or_create_subtile(sx, sy)
+	st.base_subs = int(base_dict["base_subs"])
+	st.center_world = base_dict["center_world"]
+	st.base_dirs = base_dict["dirs"]
+	st.base_heights = base_dict["heights"]
+	st.base_colors = base_dict["colors"]
+	st.base_uvs = base_dict["uvs"]
+	st.base_uvs2 = base_dict["uvs2"]
+	st.base_ready = true
+
+func set_subtiled_visible(enabled: bool) -> void:
+	_setup_nodes()
+	if subtiles_visible == enabled:
+		return
+	subtiles_visible = enabled
+	if enabled:
+		lod_mode = LODMode.SUBTILED
+		mesh_instance.visible = false
+		if collision_shape:
+			collision_shape.shape = null
+		collision_active = false
+		subtiles_container.visible = true
+		for st in subtiles.values():
+			var std_en: SubTileData = st
+			if std_en.col_shape:
+				std_en.col_shape.disabled = not std_en.col_active
+	else:
+		subtiles_container.visible = false
+		for st in subtiles.values():
+			var std: SubTileData = st
+			if std.col_shape:
+				std.col_shape.disabled = true
+				std.col_shape.shape = null
+			std.col_active = false
+		mesh_instance.visible = true
+
+func free_subtiles() -> void:
+	set_subtiled_visible(false)
+	for st in subtiles.values():
+		var std: SubTileData = st
+		if is_instance_valid(std.mesh_inst):
+			std.mesh_inst.queue_free()
+		if is_instance_valid(std.static_body):
+			std.static_body.queue_free()
+		std.deform_mat = null
+		std.deform_tex = null
+		std.deform_img = null
+	subtiles.clear()
+
+func get_subtile_edge_segs(sx: int, sy: int, allow_planned: bool = false) -> int:
+	if subtiles_visible or allow_planned:
+		var st: SubTileData = subtiles.get(Vector2i(sx, sy), null)
+		if st != null:
+			if st.planned_subs > 0:
+				return st.planned_subs
+			if st.current_subs > 0:
+				return st.current_subs
+	return maxi(3, subdivisions / SUBTILES_PER_SIDE)
+
+## Rebuilds a single sub-tile mesh, surface deformation texture, and/or physics collider
+## with zero-T-junction power-of-2 boundary edge stitching.
+func rebuild_subtile(
+	sx: int,
+	sy: int,
+	target_subs: int,
+	edge_segs: Vector4i,
+	deform_snap: Dictionary,
+	build_col: bool,
+	update_tex: bool,
+	update_mesh: bool,
+	allow_col_rebuild: bool = true
+) -> void:
+	var st: SubTileData = subtiles.get(Vector2i(sx, sy), null)
+	if st == null or not st.base_ready:
+		return
+
+	var eff_subs: int = mini(target_subs, st.base_subs)
+	if eff_subs < 6:
+		eff_subs = mini(6, st.base_subs)
+
+	# 1. Update 128x128 surface deformation texture if dirty or newly masked
+	if update_tex or (deform_snap.get("has_mask", false) and st.deform_mat == null):
+		var has_mask: bool = bool(deform_snap.get("has_mask", false))
+		if has_mask:
+			var m_bytes: PackedByteArray = deform_snap["surface_mask"]
+			if m_bytes.size() == PlanetDestructionClass.TEX_BYTE_LEN:
+				if st.deform_img == null:
+					st.deform_img = Image.create_from_data(PlanetDestructionClass.TEX_RES, PlanetDestructionClass.TEX_RES, false, Image.FORMAT_RGBA8, m_bytes)
+					st.deform_tex = ImageTexture.create_from_image(st.deform_img)
+				else:
+					st.deform_img.set_data(PlanetDestructionClass.TEX_RES, PlanetDestructionClass.TEX_RES, false, Image.FORMAT_RGBA8, m_bytes)
+					st.deform_tex.update(st.deform_img)
+				if st.deform_mat == null:
+					var c_span: float = 2.0 / float(chunks_per_face)
+					var t_span: float = c_span / float(SUBTILES_PER_SIDE)
+					var u0: float = -1.0 + float(chunk_cx) * c_span + float(sx) * t_span
+					var v0: float = -1.0 + float(chunk_cy) * c_span + float(sy) * t_span
+					st.deform_mat = _create_subtile_deform_material(u0, v0, t_span, st.deform_tex)
+				st.mesh_inst.material_override = st.deform_mat
+		elif st.deform_mat != null:
+			st.deform_mat = null
+			st.mesh_inst.material_override = _get_material()
+
+	# 2. Rebuild mesh geometry if LOD, edge stitching, or height deltas changed
+	if update_mesh or st.current_subs != eff_subs or st.last_edge_segs != edge_segs:
+		var base_stride: int = maxi(1, st.base_subs / eff_subs)
+		var base_side: int = st.base_subs + 1
+		var side: int = eff_subs + 1
+		var total: int = side * side
+
+		var verts := PackedVector3Array()
+		var normals := PackedVector3Array()
+		var colors := PackedColorArray()
+		var uvs := PackedVector2Array()
+		var uvs2 := PackedVector2Array()
+		var custom0 := PackedFloat32Array()
+		var indices := PackedInt32Array()
+		verts.resize(total)
+		colors.resize(total)
+		uvs.resize(total)
+		uvs2.resize(total)
+		custom0.resize(total * 2)
+
+		var has_h: bool = bool(deform_snap.get("has_height", false))
+		var h_arr: PackedFloat32Array = deform_snap.get("height_delta", PackedFloat32Array())
+		var d_stride: int = maxi(1, PlanetDestructionClass.TILE_SUBS / eff_subs)
+		var d_side: int = PlanetDestructionClass.TILE_VERT_SIDE
+		var dipped_water: bool = false
+
+		for iv in range(side):
+			var biv: int = iv * base_stride
+			var div: int = iv * d_stride
+			for iu in range(side):
+				var biu: int = iu * base_stride
+				var b_idx: int = biv * base_side + biu
+				var idx: int = iv * side + iu
+
+				var delta: float = 0.0
+				if has_h and h_arr.size() == PlanetDestructionClass.TILE_VERT_COUNT:
+					delta = h_arr[div * d_side + iu * d_stride]
+
+				var h: float = clampf(st.base_heights[b_idx] + delta, PlanetDestructionClass.BEDROCK_ELEVATION, PlanetDestructionClass.MAX_TERRAIN_ELEVATION)
+				if h < BiomeManagerClass.WATER_LEVEL + 0.65:
+					dipped_water = true
+
+				verts[idx] = st.base_dirs[b_idx] * (BiomeManagerClass.PLANET_RADIUS + h)
+				colors[idx] = st.base_colors[b_idx]
+				uvs[idx] = st.base_uvs[b_idx]
+				uvs2[idx] = st.base_uvs2[b_idx]
+				custom0[idx * 2] = delta
+				custom0[idx * 2 + 1] = 0.0
+
+		# Power-of-2 boundary edge stitching to eliminate T-junctions across LOD steps
+		_stitch_tile_edges(verts, colors, uvs2, custom0, eff_subs, edge_segs)
+
+		_compute_normals_and_indices(verts, eff_subs, normals, indices)
+		st.mesh_inst.mesh = _make_array_mesh(verts, normals, uvs, uvs2, colors, custom0, indices)
+		st.cached_verts = verts
+		st.cached_indices = indices
+		st.current_subs = eff_subs
+		st.planned_subs = eff_subs
+		st.last_edge_segs = edge_segs
+		st.has_water_dip = dipped_water
+		if dipped_water and not has_water_surface:
+			ensure_water_mesh()
+
+	# 3. Rebuild ConcavePolygonShape3D collision (backface_collision = false)
+	# Use 48x48 full density where craters/deformations exist, and 24x24 (4x faster BVH) on intact terrain.
+	var has_h_col: bool = bool(deform_snap.get("has_height", false))
+	if build_col:
+		if not st.col_active or st.col_shape.shape == null or (allow_col_rebuild and update_mesh):
+			if st.cached_verts.size() > 0 and st.cached_indices.size() > 0:
+				var faces: PackedVector3Array
+				if not has_h_col and st.current_subs >= 48 and (st.current_subs % 2) == 0:
+					faces = _extract_strided_col_faces(st.cached_verts, st.current_subs, 2)
+				else:
+					faces = PackedVector3Array()
+					faces.resize(st.cached_indices.size())
+					for i in range(st.cached_indices.size()):
+						faces[i] = st.cached_verts[st.cached_indices[i]]
+				var shape := ConcavePolygonShape3D.new()
+				shape.set_faces(faces)
+				shape.backface_collision = false
+				st.col_shape.shape = shape
+				st.col_shape.disabled = not subtiles_visible
+				st.col_active = true
+	else:
+		if st.col_active:
+			st.col_shape.disabled = true
+			st.col_shape.shape = null
+			st.col_active = false
+
+static func _extract_strided_col_faces(verts: PackedVector3Array, subs: int, stride: int) -> PackedVector3Array:
+	var v_side: int = subs + 1
+	var col_subs: int = subs / stride
+	var faces := PackedVector3Array()
+	faces.resize(col_subs * col_subs * 6)
+	var ptr: int = 0
+	for iv_c in range(col_subs):
+		var iv0: int = iv_c * stride
+		var iv1: int = iv0 + stride
+		for iu_c in range(col_subs):
+			var iu0: int = iu_c * stride
+			var iu1: int = iu0 + stride
+			var i0: int = iv0 * v_side + iu0
+			var i1: int = iv0 * v_side + iu1
+			var i2: int = iv1 * v_side + iu0
+			var i3: int = iv1 * v_side + iu1
+			var test_n: Vector3 = (verts[i1] - verts[i0]).cross(verts[i2] - verts[i0])
+			if test_n.dot(verts[i0]) >= 0.0:
+				faces[ptr] = verts[i0]
+				faces[ptr + 1] = verts[i2]
+				faces[ptr + 2] = verts[i1]
+				faces[ptr + 3] = verts[i1]
+				faces[ptr + 4] = verts[i2]
+				faces[ptr + 5] = verts[i3]
+			else:
+				faces[ptr] = verts[i0]
+				faces[ptr + 1] = verts[i1]
+				faces[ptr + 2] = verts[i2]
+				faces[ptr + 3] = verts[i1]
+				faces[ptr + 4] = verts[i3]
+				faces[ptr + 5] = verts[i2]
+			ptr += 6
+	return faces
+
+static func _stitch_tile_edges(
+	verts: PackedVector3Array,
+	colors: PackedColorArray,
+	uvs2: PackedVector2Array,
+	custom0: PackedFloat32Array,
+	subs: int,
+	edge_segs: Vector4i
+) -> void:
+	var side: int = subs + 1
+	# Left edge (iu = 0)
+	if edge_segs.x > 0 and subs > edge_segs.x and (subs % edge_segs.x) == 0:
+		var k: int = subs / edge_segs.x
+		for iv in range(1, subs):
+			var rem: int = iv % k
+			if rem != 0:
+				var iv0: int = iv - rem
+				var iv1: int = iv0 + k
+				var t: float = float(rem) / float(k)
+				var idx: int = iv * side
+				var i0: int = iv0 * side
+				var i1: int = iv1 * side
+				verts[idx] = verts[i0].lerp(verts[i1], t)
+				colors[idx] = colors[i0].lerp(colors[i1], t)
+				uvs2[idx] = uvs2[i0].lerp(uvs2[i1], t)
+				custom0[idx * 2] = lerpf(custom0[i0 * 2], custom0[i1 * 2], t)
+
+	# Right edge (iu = subs)
+	if edge_segs.y > 0 and subs > edge_segs.y and (subs % edge_segs.y) == 0:
+		var k: int = subs / edge_segs.y
+		for iv in range(1, subs):
+			var rem: int = iv % k
+			if rem != 0:
+				var iv0: int = iv - rem
+				var iv1: int = iv0 + k
+				var t: float = float(rem) / float(k)
+				var idx: int = iv * side + subs
+				var i0: int = iv0 * side + subs
+				var i1: int = iv1 * side + subs
+				verts[idx] = verts[i0].lerp(verts[i1], t)
+				colors[idx] = colors[i0].lerp(colors[i1], t)
+				uvs2[idx] = uvs2[i0].lerp(uvs2[i1], t)
+				custom0[idx * 2] = lerpf(custom0[i0 * 2], custom0[i1 * 2], t)
+
+	# Down edge (iv = 0)
+	if edge_segs.z > 0 and subs > edge_segs.z and (subs % edge_segs.z) == 0:
+		var k: int = subs / edge_segs.z
+		for iu in range(1, subs):
+			var rem: int = iu % k
+			if rem != 0:
+				var iu0: int = iu - rem
+				var iu1: int = iu0 + k
+				var t: float = float(rem) / float(k)
+				verts[iu] = verts[iu0].lerp(verts[iu1], t)
+				colors[iu] = colors[iu0].lerp(colors[iu1], t)
+				uvs2[iu] = uvs2[iu0].lerp(uvs2[iu1], t)
+				custom0[iu * 2] = lerpf(custom0[iu0 * 2], custom0[iu1 * 2], t)
+
+	# Up edge (iv = subs)
+	if edge_segs.w > 0 and subs > edge_segs.w and (subs % edge_segs.w) == 0:
+		var k: int = subs / edge_segs.w
+		var row_off: int = subs * side
+		for iu in range(1, subs):
+			var rem: int = iu % k
+			if rem != 0:
+				var iu0: int = iu - rem
+				var iu1: int = iu0 + k
+				var t: float = float(rem) / float(k)
+				var idx: int = row_off + iu
+				var i0: int = row_off + iu0
+				var i1: int = row_off + iu1
+				verts[idx] = verts[i0].lerp(verts[i1], t)
+				colors[idx] = colors[i0].lerp(colors[i1], t)
+				uvs2[idx] = uvs2[i0].lerp(uvs2[i1], t)
+				custom0[idx * 2] = lerpf(custom0[i0 * 2], custom0[i1 * 2], t)
+
 func clear() -> void:
 	remove_collision()
+	free_subtiles()
 	cached_verts = PackedVector3Array()
 	cached_normals = PackedVector3Array()
 	cached_indices = PackedInt32Array()
 	has_vegetation = false
+	has_water_surface = false
 	if mesh_instance:
 		mesh_instance.mesh = null
 	if water_mesh_instance:
 		water_mesh_instance.mesh = null
+		water_mesh_instance.visible = false
 	if collision_shape:
 		collision_shape.shape = null
 	if veg_spawner:

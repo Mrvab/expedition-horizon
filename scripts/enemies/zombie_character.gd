@@ -141,6 +141,7 @@ func _ready() -> void:
 	floor_snap_length = 0.35
 	floor_stop_on_slope = true
 	floor_constant_speed = true
+	safe_margin = 0.02
 	collision_layer = 2
 	collision_mask = 1
 

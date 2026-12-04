@@ -23,6 +23,10 @@ Drive classic V8 muscle cars across a seamless 3,000-meter spherical planet span
 | :---: | :---: |
 | ![AK-74 aiming down sights](screenshots/gameplay_combat_ak74.png) | ![RPG-7 explosive combat against zombies](screenshots/gameplay_combat_rpg.png) |
 
+| Destructible Terrain & RPG Cratering | Persistent Tire Tracks & Drift Marks |
+| :---: | :---: |
+| ![RPG-7 cratering and ballistic surface chips](screenshots/gameplay_destructible_crater.png) | ![Realistic Firebird tire tracks and drift scuffing](screenshots/gameplay_tire_tracks.png) |
+
 ---
 
 ## 🚀 Quick Start (Windows, macOS & Linux)
@@ -63,8 +67,13 @@ run_game.bat
 
 ## 🌟 Sandbox Features
 
-### 1. Continuous 3,000m Spherical Cube-Sphere World
-- **Seamless Cube-Sphere Planet (`R = 3000m`, `WATER_LEVEL = 14m`)**: 1,536 streamed sectors (`16x16` chunks per cube face) with background async chunk & vegetation loading (`WorldStreamer`).
+### 1. Continuous & Destructible 3,000m Spherical Cube-Sphere World
+- **Seamless Cube-Sphere Planet (`R = 3000m`, `WATER_LEVEL = 14m`)**: 1,536 streamed sectors (`16x16` chunks per cube face) with background async chunk, sub-tile, and vegetation loading (`WorldStreamer`).
+- **Destructible Terrain & Sparse `ZSTD` Persistence (`PlanetDestructionManager`)**:
+  - **Adaptive `8x8` Multi-LOD Sub-Tiles**: Nearby macro chunks expand dynamically into `48x48` vertex grids (`~0.77m` resolution) with `128x128` RGBA8 `surface_mask` textures (`~0.29m/texel`) and power-of-2 neighbor edge stitching.
+  - **Biome-Calibrated Ground Firmness**: Rocky mountain scree resists deformation while packed foothills soil, snow, and damp rainforest terrain respond realistically to RPG-7 craters, tire ruts/berms during drifting or wheelspin, sniper/bullet impacts, Fire Axe chops, and heavy landings.
+  - **Geological Strata, Floodwater & Landmarks**: Deep sustained blasting exposes rock/basalt strata and `-68m` bedrock magma glow, triggers chunk floodwater below `WATER_LEVEL`, clears vegetation MultiMesh slots + colliders cleanly, and protects all 16 canonical landmark building pads.
+  - **Incremental Disk Save & Planet Regeneration**: Saves sparse modified sectors incrementally as `ZSTD`-compressed `.bin` files + `meta.json` in `user://planet_save/`. Press **`G`** to restore the current planet seed or **`Shift+G`** to roll a brand-new procedural planet.
 - **4 Blended Biomes**:
   - **Emerald Rainforest**: Tropical beaches, swaying palms, giant buttress trees, mushrooms, and winding rivers.
   - **Amber Ridge Foothills**: Terraced sandstone plateaus, desert cacti, succulents, and dry scrub.
@@ -122,6 +131,7 @@ Cycle anytime with **`V`** and enter/exit with **`E`**:
 | **Drone Photo Mode** | `P` (`WASD`, `E`/`Q`, `Shift`, `Esc`) | `P` |
 | **Topographic Survey Map** | `M` (`Esc` to close) | `M` (`Esc` to close) |
 | **Radio / Weather / Time** | `N` / `Y` / `T` | `N` / `Y` / `T` |
+| **Regenerate Planet** | `G` (Reset Seed) / `Shift+G` (New Seed) | `G` / `Shift+G` |
 | **Telemetry Overlay** | `F3` or `` ` `` | `F3` or `` ` `` |
 
 *(Gamepad triggers/sticks/buttons are also mapped in `project.godot` for driving and vehicle actions.)*
@@ -144,6 +154,7 @@ godot --headless --path . -s res://scripts/test_weapons_combat.gd
 godot --headless --path . -s res://scripts/test_zombies.gd
 godot --headless --path . -s res://scripts/test_audio_and_vfx_shaders.gd
 godot --headless --path . -s res://scripts/test_world_topography_and_biomes.gd
+godot --headless --path . -s res://scripts/test_destructible_planet.gd
 godot --headless --path . -s res://scripts/test_sky_day_night_visuals.gd
 ```
 

@@ -371,3 +371,22 @@ func _on_zombie_died(z: Node3D) -> void:
 	zombie_defeated.emit(total_defeated, v_name)
 	if hud and hud.has_method("update_zombie_stats"):
 		hud.update_zombie_stats(total_defeated)
+
+func reground_all_zombies() -> void:
+	if not biome_manager or not biome_manager.has_method("get_planet_surface_pos"):
+		return
+	for z in zombies:
+		if not is_instance_valid(z):
+			continue
+		var d: Vector3 = z.global_position.normalized() if z.global_position.length_squared() > 1.0 else Vector3.UP
+		var surf: Vector3 = biome_manager.get_planet_surface_pos(d)
+		z.global_position = surf + d * 0.06
+		z.velocity = Vector3.ZERO
+
+func clear_all_zombies() -> void:
+	for z in zombies:
+		if is_instance_valid(z):
+			z.queue_free()
+	zombies.clear()
+	_dash_hit_cooldowns.clear()
+	_spawn_timer = 0.8

@@ -371,7 +371,7 @@ func _create_controls_panel() -> void:
 	controls_panel = PanelContainer.new()
 	controls_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	controls_panel.offset_left = 18
-	controls_panel.offset_right = 425
+	controls_panel.offset_right = 455
 	controls_panel.offset_top = -140
 	controls_panel.offset_bottom = -18
 	_apply_glass_style(controls_panel, Color(0.04, 0.06, 0.10, 0.78))
@@ -387,7 +387,7 @@ func _create_controls_panel() -> void:
 	vb.add_child(title)
 
 	var text: Label = Label.new()
-	text.text = "W/A/S/D: Move / Drive  |  SPACE: Jump / Brake  |  SHIFT: Sprint / Boost\nQ: Dash  |  CTRL: Slide / Crouch  |  E: Car  |  V: Switch Car\nMouse: Look & Aim  |  RMB (Hold): Gun Sights / Car Orbit  |  LMB / F: Shoot / Swing\n1-6 / Wheel: Weapons  |  Z: Toggle ADS  |  R: Reload  |  M: Map  |  C: View  |  P: Photo"
+	text.text = "W/A/S/D: Move / Drive  |  SPACE: Jump / Brake  |  SHIFT: Sprint / Boost\nQ: Dash  |  CTRL: Slide / Crouch  |  E: Car  |  V: Switch Car\nMouse: Look & Aim  |  RMB: Sights / Orbit  |  LMB / F: Shoot / Swing\n1-6 / Wheel: Weapons  |  R: Reload  |  M: Map  |  G / Shift+G: Regen Planet"
 	text.add_theme_font_size_override("font_size", 9)
 	text.add_theme_color_override("font_color", Color(0.9, 0.92, 0.96, 0.88))
 	vb.add_child(text)
@@ -678,6 +678,15 @@ func show_biome_notification(biome_name: String, weights: Dictionary) -> void:
 	biome_sub_label.text = desc
 	biome_banner.modulate.a = 1.0
 	biome_timer = 5.0
+
+func show_planet_regen_banner(title_text: String, subtitle_text: String) -> void:
+	if biome_label:
+		biome_label.text = title_text.to_upper()
+	if biome_sub_label:
+		biome_sub_label.text = subtitle_text
+	if biome_banner:
+		biome_banner.modulate.a = 1.0
+		biome_timer = 4.2
 
 func update_time(time_hours: float, time_str: String) -> void:
 	var icon: String = "☀️"

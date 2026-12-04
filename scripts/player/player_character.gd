@@ -149,6 +149,8 @@ var audio_mgr_ref: Node = null
 var hud_ref: Node = null
 var weapon_fx_ref: Node3D = null
 var camera_ref: Node = null
+var world_streamer_ref: Node = null
+var _prev_slide_pos: Vector3 = Vector3.ZERO
 
 # Weapon & combat runtime state
 var current_weapon_id: int = WeaponCatalogClass.WeaponId.PISTOL_M1911
@@ -165,6 +167,7 @@ var _melee_pending_hit: bool = false
 var _melee_hit_timer: float = 0.0
 var _melee_attack_index: int = 0
 var _melee_hit_dir: Vector3 = Vector3.FORWARD
+var _melee_aim_dir: Vector3 = Vector3.ZERO
 var _prev_lmb_down: bool = false
 var _prev_rmb_down: bool = false
 var _z_aim_toggled: bool = false
@@ -236,6 +239,7 @@ func _ready() -> void:
 	floor_snap_length = 0.35
 	floor_stop_on_slope = true
 	floor_constant_speed = true
+	safe_margin = 0.02
 	current_health = max_health
 
 	_ensure_collision_shape()
@@ -316,6 +320,14 @@ func set_weapon_fx(fx_node: Node3D) -> void:
 
 func set_camera_ref(cam_node: Node) -> void:
 	camera_ref = cam_node
+
+func set_world_streamer(ws: Node) -> void:
+	world_streamer_ref = ws
+
+func _get_destruction_manager() -> RefCounted:
+	if biome_mgr_ref and "destruction_manager" in biome_mgr_ref:
+		return biome_mgr_ref.destruction_manager
+	return null
 
 func set_sniper_first_person_hidden(hidden: bool) -> void:
 	if _sniper_hidden == hidden:
@@ -746,6 +758,7 @@ func _physics_process(delta: float) -> void:
 		if _melee_hit_timer <= 0.0:
 			_melee_pending_hit = false
 			_apply_melee_cleave(pos, _melee_hit_dir, planet_up)
+			_melee_aim_dir = Vector3.ZERO
 
 	if _regen_delay_timer > 0.0:
 		_regen_delay_timer = maxf(0.0, _regen_delay_timer - delta)
@@ -1004,6 +1017,13 @@ func _physics_process(delta: float) -> void:
 
 			if on_ground:
 				v_radial = minf(v_radial, -1.8)
+				var dm_s: RefCounted = _get_destruction_manager()
+				if dm_s != null:
+					if _prev_slide_pos == Vector3.ZERO or _prev_slide_pos.distance_to(global_position) > 5.0:
+						_prev_slide_pos = global_position
+					elif _prev_slide_pos.distance_to(global_position) >= 0.45:
+						dm_s.stamp_tire_segment(_prev_slide_pos, global_position, 0.24, 0.012, 0.004, 0.08, 0.36, biome_mgr_ref)
+						_prev_slide_pos = global_position
 			else:
 				v_radial -= gravity_accel * delta
 
@@ -1189,6 +1209,13 @@ func _physics_process(delta: float) -> void:
 					_state_timer = 0.0
 					_set_crouch_capsule(true)
 					_play_animation("HardLandRoll", 0.05, 1.30, true)
+					var dm_l: RefCounted = _get_destruction_manager()
+					if dm_l != null:
+						var res_l: Dictionary = dm_l.stamp_divot(global_position, 0.58, 0.045, 0.08, 0.42, biome_mgr_ref)
+						if world_streamer_ref and world_streamer_ref.has_method("apply_immediate_deform_result"):
+							world_streamer_ref.apply_immediate_deform_result(res_l)
+						if weapon_fx_ref and weapon_fx_ref.has_method("spawn_debris_burst"):
+							weapon_fx_ref.spawn_debris_burst(global_position + final_up * 0.2, final_up, 5, Color(0.28, 0.23, 0.19), 7.5, Vector2(0.10, 0.22))
 				elif _air_time >= 0.16 and not is_running_jump:
 					move_state = MoveState.LANDING
 					_state_timer = 0.0
@@ -1223,6 +1250,7 @@ func _start_slide(v_tang: Vector3, move_dir: Vector3, planet_up: Vector3) -> voi
 	if _slide_dir.length_squared() < 0.001:
 		_slide_dir = - global_transform.basis.z
 	facing_dir = _slide_dir
+	_prev_slide_pos = global_position
 	move_state = MoveState.SLIDE_IN
 	_state_timer = 0.0
 	_set_crouch_capsule(true)
@@ -1438,6 +1466,7 @@ func _try_fire_weapon() -> bool:
 		if swing_dir.is_zero_approx():
 			swing_dir = - global_transform.basis.z
 		_melee_hit_dir = swing_dir
+		_melee_aim_dir = _synthetic_aim_dir.normalized() if not _synthetic_aim_dir.is_zero_approx() else Vector3.ZERO
 		_melee_pending_hit = true
 		_melee_hit_timer = float(cfg.get("hit_delay", 0.22))
 		_aim_hold_timer = 0.75
@@ -1483,8 +1512,9 @@ func _try_fire_weapon() -> bool:
 
 func _apply_melee_cleave(origin_pos: Vector3, swing_dir: Vector3, planet_up: Vector3) -> void:
 	var cfg: Dictionary = WeaponCatalogClass.get_weapon_config(current_weapon_id)
+	var hits: int = 0
 	if zombie_mgr_ref and zombie_mgr_ref.has_method("perform_melee_attack"):
-		var hits: int = zombie_mgr_ref.perform_melee_attack(
+		hits = zombie_mgr_ref.perform_melee_attack(
 			origin_pos,
 			swing_dir,
 			planet_up,
@@ -1496,6 +1526,45 @@ func _apply_melee_cleave(origin_pos: Vector3, swing_dir: Vector3, planet_up: Vec
 		)
 		if hits > 0 and hud_ref and hud_ref.has_method("show_hitmarker"):
 			hud_ref.show_hitmarker(true)
+
+	# Fire Axe chops trees/rocks and carves ground gashes
+	if current_weapon_id == WeaponCatalogClass.WeaponId.FIRE_AXE and hits == 0 and is_inside_tree():
+		var world := get_world_3d()
+		if world and world.direct_space_state:
+			var aim_info: Dictionary = _query_camera_aim_point(cfg, planet_up)
+			var start_p: Vector3 = origin_pos + planet_up * 1.15
+			var ray_d: Vector3 = _melee_aim_dir if not _melee_aim_dir.is_zero_approx() else (aim_info["aim_point"] - start_p).normalized()
+			_melee_aim_dir = Vector3.ZERO
+			if ray_d.is_zero_approx():
+				ray_d = swing_dir
+			var m_range: float = float(cfg.get("melee_range", 3.25))
+			var q := PhysicsRayQueryParameters3D.create(start_p, start_p + ray_d * m_range, 1)
+			q.exclude = [get_rid()]
+			var hit: Dictionary = world.direct_space_state.intersect_ray(q)
+			if not hit.is_empty():
+				var hp: Vector3 = hit["position"]
+				var col_o: Object = hit.get("collider")
+				if col_o is StaticBody3D and col_o.name == "VegetationColliders" and world_streamer_ref and world_streamer_ref.has_method("destroy_vegetation_at_point"):
+					var prop_d: Dictionary = world_streamer_ref.destroy_vegetation_at_point(hp, 2.3)
+					if not prop_d.is_empty():
+						if audio_mgr_ref and audio_mgr_ref.has_method("play_melee_hit_sfx"):
+							audio_mgr_ref.play_melee_hit_sfx(hp)
+						if weapon_fx_ref and weapon_fx_ref.has_method("spawn_debris_burst"):
+							var k_str: String = str(prop_d.get("kind", "wood"))
+							var d_col := Color(0.36, 0.24, 0.14) if k_str == "wood" else (Color(0.55, 0.82, 0.96) if k_str == "ice" else Color(0.42, 0.44, 0.48))
+							weapon_fx_ref.spawn_debris_burst(hp, planet_up, 6, d_col, 8.5, Vector2(0.14, 0.30))
+				else:
+					var dm_a: RefCounted = _get_destruction_manager()
+					if dm_a != null:
+						var res_a: Dictionary = dm_a.stamp_divot(hp, 0.36, 0.032, 0.06, 0.44, biome_mgr_ref)
+						if world_streamer_ref and world_streamer_ref.has_method("apply_immediate_deform_result"):
+							world_streamer_ref.apply_immediate_deform_result(res_a)
+						if audio_mgr_ref and audio_mgr_ref.has_method("play_melee_hit_sfx"):
+							audio_mgr_ref.play_melee_hit_sfx(hp)
+						if weapon_fx_ref:
+							weapon_fx_ref.spawn_impact_burst(hp, Color(0.65, 0.50, 0.32), 0.26)
+							if weapon_fx_ref.has_method("spawn_debris_burst"):
+								weapon_fx_ref.spawn_debris_burst(hp + planet_up * 0.12, planet_up, 4, Color(0.28, 0.23, 0.19), 6.5, Vector2(0.08, 0.18))
 
 func _query_camera_aim_point(cfg: Dictionary, planet_up: Vector3) -> Dictionary:
 	var max_range: float = float(cfg.get("range", 160.0))
@@ -1630,6 +1699,24 @@ func _execute_firearm_shot(cfg: Dictionary, planet_up: Vector3) -> void:
 				else:
 					if col_obj is RigidBody3D:
 						(col_obj as RigidBody3D).apply_central_impulse(shot_dir * kb * 12.0)
+					elif col_obj is StaticBody3D:
+						if col_obj.name == "VegetationColliders" and (one_shot or pellets > 1) and world_streamer_ref and world_streamer_ref.has_method("destroy_vegetation_at_point"):
+							var p_hit: Dictionary = world_streamer_ref.destroy_vegetation_at_point(hit_pos, 2.2)
+							if not p_hit.is_empty() and weapon_fx_ref and weapon_fx_ref.has_method("spawn_debris_burst"):
+								var ks: String = str(p_hit.get("kind", "wood"))
+								var dc := Color(0.36, 0.24, 0.14) if ks == "wood" else (Color(0.55, 0.82, 0.96) if ks == "ice" else Color(0.42, 0.44, 0.48))
+								weapon_fx_ref.spawn_debris_burst(hit_pos, planet_up, 5, dc, 9.0, Vector2(0.12, 0.28))
+						elif col_obj.name != "LandmarkCollider":
+							var dm_g: RefCounted = _get_destruction_manager()
+							if dm_g != null:
+								if one_shot:
+									var res_s: Dictionary = dm_g.stamp_divot(hit_pos, 0.34, 0.022, 0.42, 0.55, biome_mgr_ref)
+									if world_streamer_ref and world_streamer_ref.has_method("apply_immediate_deform_result"):
+										world_streamer_ref.apply_immediate_deform_result(res_s)
+									if weapon_fx_ref and weapon_fx_ref.has_method("spawn_debris_burst"):
+										weapon_fx_ref.spawn_debris_burst(hit_pos + planet_up * 0.15, planet_up, 4, Color(0.26, 0.22, 0.18), 7.5, Vector2(0.08, 0.18))
+								else:
+									dm_g.stamp_divot(hit_pos, 0.28, 0.0, 0.36, 0.42, biome_mgr_ref)
 					if weapon_fx_ref:
 						weapon_fx_ref.spawn_impact_burst(hit_pos, Color(1.0, 0.78, 0.35), 0.22)
 					if audio_mgr_ref and audio_mgr_ref.has_method("play_bullet_impact_sfx"):

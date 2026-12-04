@@ -180,9 +180,7 @@ func _cycle_to_next_weather() -> void:
 	set_weather(next_idx as WeatherType)
 
 func _update_terrain_wetness(wet: float) -> void:
-	var mat = TerrainChunk._get_material()
-	if mat:
-		mat.set_shader_parameter("wetness_factor", wet)
+	TerrainChunk.set_wetness_factor(wet)
 
 func _push_weather_to_sky(
 	overcast: float,

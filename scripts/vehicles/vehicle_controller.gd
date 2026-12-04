@@ -139,6 +139,9 @@ const SURFACE_NAMES: Dictionary = {
 var input_handler: VehicleInputClass
 var telemetry_overlay: VehicleTelemetryClass
 var biome_mgr_ref: RefCounted = null
+var world_streamer_ref: Node = null
+var _prev_wheel_pos: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
+var _wheel_spin_accum: float = 0.0
 
 # Vehicle kinematic state
 var current_drive_state: DriveState = DriveState.STOPPED
@@ -289,7 +292,8 @@ func _physics_process(delta: float) -> void:
 	_update_air_controls(delta)
 	_check_rollover(delta)
 
-	# 8. Visual FX
+	# 8. Visual FX & Planetary Tire Ground Displacement
+	_update_tire_ground_displacement(delta)
 	_update_surface_effects()
 	_update_boost_and_exhaust_fx(delta)
 
@@ -298,6 +302,13 @@ func _physics_process(delta: float) -> void:
 
 func set_biome_manager(bm: RefCounted) -> void:
 	biome_mgr_ref = bm
+
+func set_world_streamer(ws: Node) -> void:
+	world_streamer_ref = ws
+
+func reset_tire_track_history() -> void:
+	for i in range(4):
+		_prev_wheel_pos[i] = Vector3.ZERO
 
 func _update_collision_telemetry(delta: float) -> void:
 	if _crash_sfx_cooldown > 0.0:
@@ -311,7 +322,81 @@ func _update_collision_telemetry(delta: float) -> void:
 	if contact_cnt > 0 and dv_mag >= 4.2 and _crash_sfx_cooldown <= 0.0:
 		_crash_sfx_cooldown = 0.28
 		vehicle_crashed.emit(dv_mag, global_position)
+		if dv_mag >= 11.0:
+			_stamp_impact_dent(global_position, clampf(dv_mag * 0.09, 0.85, 1.55), clampf(dv_mag * 0.010, 0.04, 0.13))
 	_prev_physics_vel = linear_velocity
+
+func _get_destruction_manager() -> RefCounted:
+	if biome_mgr_ref and "destruction_manager" in biome_mgr_ref:
+		return biome_mgr_ref.destruction_manager
+	return null
+
+func _update_tire_ground_displacement(delta: float) -> void:
+	var dm: RefCounted = _get_destruction_manager()
+	if dm == null:
+		return
+
+	_wheel_spin_accum += delta
+	var spin_tick: bool = false
+	if _wheel_spin_accum >= 0.08:
+		_wheel_spin_accum = 0.0
+		spin_tick = true
+
+	var softness: float = 0.38
+	match current_track_surface:
+		0: softness = 0.62  # Rainforest soil & damp loam
+		3: softness = 0.50  # Glacial snowfield
+		2: softness = 0.12  # Hard rocky mountain scree (skid marks only, minimal vertex sink)
+		_: softness = 0.38  # Packed foothills grass & dry canyon ground
+
+	var wheels: Array = [front_left_wheel, front_right_wheel, rear_left_wheel, rear_right_wheel]
+	for i in range(4):
+		var w := wheels[i] as VehicleWheel3D
+		if w == null or not w.is_in_contact():
+			_prev_wheel_pos[i] = Vector3.ZERO
+			continue
+
+		var cp: Vector3 = w.get_contact_point()
+		var prev: Vector3 = _prev_wheel_pos[i]
+		if prev == Vector3.ZERO or prev.distance_to(cp) > 6.0:
+			_prev_wheel_pos[i] = cp
+			continue
+
+		var moved: float = prev.distance_to(cp)
+		var is_rear: bool = (i >= 2)
+		var burning_out: bool = is_wheel_spinning and is_rear and spin_tick
+		if moved < 0.42 and not burning_out:
+			continue
+
+		var skid_info: float = clampf(w.get_skidinfo(), 0.0, 1.0)
+		var slip_boost: float = clampf((1.0 - skid_info) * 1.4, 0.0, 1.0)
+		if is_drifting or (is_handbraking and is_rear) or (is_wheel_spinning and is_rear):
+			slip_boost = maxf(slip_boost, 0.72)
+		elif is_service_braking and speed_kmh > 20.0:
+			slip_boost = maxf(slip_boost, 0.48)
+
+		var depth_m: float = lerpf(0.004, 0.052, slip_boost) * softness
+		var berm_m: float = lerpf(0.002, 0.016, slip_boost) * softness
+		var skid_str: float = lerpf(0.14, 0.68, slip_boost)
+		var churn_str: float = clampf(0.18 + slip_boost * 0.48, 0.0, 0.72) * clampf(softness * 1.25, 0.18, 0.85)
+
+		var stamp_from: Vector3 = prev if moved >= 0.12 else (cp - (-global_transform.basis.z) * 0.35)
+		dm.stamp_tire_segment(stamp_from, cp, 0.27, depth_m, berm_m, skid_str, churn_str, biome_mgr_ref)
+		_prev_wheel_pos[i] = cp
+
+func _stamp_impact_dent(impact_pos: Vector3, rad_m: float, depth_m: float) -> void:
+	var dm: RefCounted = _get_destruction_manager()
+	if dm == null:
+		return
+	var p_up: Vector3 = impact_pos.normalized() if impact_pos.length_squared() > 1.0 else Vector3.UP
+	var ground_r: float = biome_mgr_ref.PLANET_RADIUS + biome_mgr_ref.get_height_3d(p_up) if ("PLANET_RADIUS" in biome_mgr_ref and biome_mgr_ref.has_method("get_height_3d")) else impact_pos.length()
+	var g_pos: Vector3 = p_up * ground_r
+	var res: Dictionary = dm.stamp_divot(g_pos, rad_m, depth_m, 0.14, 0.55, biome_mgr_ref)
+	if world_streamer_ref and is_instance_valid(world_streamer_ref):
+		if world_streamer_ref.has_method("apply_immediate_deform_result"):
+			world_streamer_ref.apply_immediate_deform_result(res)
+		if world_streamer_ref.has_method("destroy_vegetation_in_radius"):
+			world_streamer_ref.destroy_vegetation_in_radius(g_pos, rad_m * 0.85)
 
 func set_synthetic_input(p_throttle: float, p_brake: float, p_steer: float, p_handbrake: float = 0.0, p_boost: bool = false) -> void:
 	if not input_handler:
@@ -811,6 +896,8 @@ func _update_stunts_and_drifting(delta: float) -> void:
 			was_in_air = false
 			if air_time > 0.18:
 				vehicle_landed.emit(speed_kmh, air_time)
+				if air_time > 0.75 and speed_kmh > 30.0:
+					_stamp_impact_dent(global_position, clampf(air_time * 1.15, 0.85, 1.5), clampf(air_time * 0.075, 0.04, 0.12))
 			air_time = 0.0
 
 	# 2. Dynamic Slip Angle & Natural Slide Detection

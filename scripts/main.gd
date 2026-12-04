@@ -82,7 +82,9 @@ func _prewarm_shaders() -> void:
 			mi.material_override = mat
 			dummy_holder.add_child(mi)
 
-	for vfx_item in WeaponFXClass.get_prewarm_materials():
+	var vfx_items: Array[Dictionary] = WeaponFXClass.get_prewarm_materials()
+	vfx_items.append(WeaponFXClass.get_debris_prewarm_item())
+	for vfx_item in vfx_items:
 		var vmi := MeshInstance3D.new()
 		vmi.mesh = vfx_item["mesh"]
 		vmi.material_override = vfx_item["mat"]
@@ -117,10 +119,12 @@ func _setup_subsystems() -> void:
 	weather_system.name = "WeatherSystem"
 	add_child(weather_system)
 
-	# 3. Continuous World Streamer
+	# 3. Continuous World Streamer + Persistent Destruction State
 	world_streamer = WorldStreamerClass.new()
 	world_streamer.name = "WorldStreamer"
 	add_child(world_streamer)
+	if not _is_script_test_runner():
+		world_streamer.load_persisted_world("user://planet_save")
 
 	# 4. Procedural Audio Manager
 	audio_manager = AudioManagerClass.new()
@@ -155,13 +159,24 @@ func _setup_subsystems() -> void:
 	# 10. Weapon VFX & Explosive Rocket Simulation
 	weapon_fx = WeaponFXClass.new()
 	weapon_fx.name = "WeaponFX"
+	weapon_fx.set_world_streamer(world_streamer)
 	add_child(weapon_fx)
 
 	# Connect environmental signals
 	world_streamer.biome_changed.connect(_on_biome_changed)
+	world_streamer.terrain_deformed.connect(func(_wpos: Vector3, _rad: float):
+		if expedition_map:
+			expedition_map.invalidate_topo_cache()
+	)
 	day_night.time_changed.connect(_on_time_changed)
 	weather_system.weather_changed.connect(_on_weather_changed)
 	audio_manager.radio_station_changed.connect(_on_radio_station_changed)
+
+func _is_script_test_runner() -> bool:
+	for arg in OS.get_cmdline_args():
+		if arg == "-s" or arg == "--script" or arg.ends_with(".gd"):
+			return true
+	return false
 
 func _spawn_vehicle(index: int, pos: Vector3, preserved_vel: Vector3 = Vector3.ZERO, preserved_rot: Basis = Basis.IDENTITY) -> void:
 	if active_vehicle and is_instance_valid(active_vehicle):
@@ -187,6 +202,10 @@ func _spawn_vehicle(index: int, pos: Vector3, preserved_vel: Vector3 = Vector3.Z
 
 	active_vehicle.linear_velocity = preserved_vel
 	active_vehicle.set_biome_manager(world_streamer.biome_manager)
+	if active_vehicle.has_method("set_world_streamer"):
+		active_vehicle.set_world_streamer(world_streamer)
+	if active_vehicle.has_method("reset_tire_track_history"):
+		active_vehicle.reset_tire_track_history()
 	if active_vehicle.input_handler:
 		active_vehicle.input_handler.controls_enabled = not is_on_foot
 
@@ -234,6 +253,8 @@ func _spawn_player_character(veh_pos: Vector3, veh_rot: Basis) -> void:
 	player_character.global_position = char_surf + char_dir * 0.06
 	player_character.align_to_surface_normal(char_dir, fwd_dir)
 	player_character.set_biome_manager(world_streamer.biome_manager)
+	if player_character.has_method("set_world_streamer"):
+		player_character.set_world_streamer(world_streamer)
 	player_character.set_audio_manager(audio_manager)
 	player_character.set_weapon_fx(weapon_fx)
 	player_character.set_camera_ref(vehicle_camera)
@@ -405,6 +426,106 @@ func _unhandled_input(_event: InputEvent) -> void:
 	# Cycle Weather Preset (Y)
 	if Input.is_action_just_pressed("weather_toggle"):
 		weather_system.cycle_weather_manual()
+
+	# Regenerate Planet (G = restore current seed, Shift+G = generate new random planet seed)
+	var modal_open_regen: bool = (expedition_map and expedition_map.is_open)
+	if not modal_open_regen:
+		var regen_pressed: bool = Input.is_action_just_pressed("regenerate_planet") or (_event is InputEventKey and _event.pressed and not _event.echo and _event.keycode == KEY_G)
+		if regen_pressed:
+			var wants_new_seed: bool = Input.is_key_pressed(KEY_SHIFT) or (_event is InputEventKey and _event.shift_pressed)
+			if wants_new_seed:
+				regenerate_new_planet_seed()
+			else:
+				regenerate_current_planet()
+
+func regenerate_current_planet() -> void:
+	if not world_streamer:
+		return
+	if weapon_fx and weapon_fx.has_method("clear_transient_fx"):
+		weapon_fx.clear_transient_fx()
+	world_streamer.regenerate_current_planet()
+	_reground_entities_after_regen()
+	if expedition_map:
+		expedition_map.invalidate_topo_cache()
+	if hud and hud.has_method("show_planet_regen_banner"):
+		hud.show_planet_regen_banner("Planet Regenerated", "Restored Seed #%d · Terrain & Ecology Reset" % world_streamer.biome_manager.world_seed)
+
+func regenerate_new_planet_seed() -> void:
+	if not world_streamer:
+		return
+	var cur_seed: int = world_streamer.biome_manager.world_seed
+	var new_seed: int = randi_range(100, 999999)
+	while new_seed == cur_seed:
+		new_seed = randi_range(100, 999999)
+
+	if weapon_fx and weapon_fx.has_method("clear_transient_fx"):
+		weapon_fx.clear_transient_fx()
+	if zombie_manager and zombie_manager.has_method("clear_all_zombies"):
+		zombie_manager.clear_all_zombies()
+
+	world_streamer.reset_world_for_new_seed(new_seed)
+
+	var new_pos: Vector3 = world_streamer.biome_manager.get_scenic_start_location()
+	var new_rot: Basis = world_streamer.biome_manager.get_scenic_start_rotation()
+
+	if active_vehicle and is_instance_valid(active_vehicle):
+		var v_dir: Vector3 = new_pos.normalized()
+		var v_surf: Vector3 = world_streamer.biome_manager.get_planet_surface_pos(v_dir)
+		active_vehicle.global_position = v_surf + v_dir * 1.5
+		active_vehicle.global_transform.basis = new_rot
+		active_vehicle.linear_velocity = Vector3.ZERO
+		active_vehicle.angular_velocity = Vector3.ZERO
+		if active_vehicle.has_method("reset_tire_track_history"):
+			active_vehicle.reset_tire_track_history()
+
+	if player_character and is_instance_valid(player_character):
+		var p_up: Vector3 = new_pos.normalized()
+		var left_d: Vector3 = (-new_rot.x).slide(p_up).normalized()
+		if left_d.is_zero_approx():
+			left_d = Vector3.LEFT
+		var fwd_d: Vector3 = (-new_rot.z).slide(p_up).normalized()
+		var char_dir: Vector3 = (new_pos + left_d * 2.4 + fwd_d * 0.4).normalized()
+		var char_surf: Vector3 = world_streamer.biome_manager.get_planet_surface_pos(char_dir)
+		player_character.global_position = char_surf + char_dir * 0.08
+		player_character.velocity = Vector3.ZERO
+		player_character.align_to_surface_normal(char_dir, fwd_d)
+
+	var focus_target: Node3D = player_character if (is_on_foot and player_character and is_instance_valid(player_character)) else active_vehicle
+	_bind_subsystems_to_target(focus_target)
+	world_streamer.update_streaming(true)
+	if vehicle_camera and vehicle_camera.has_method("_snap_to_chase"):
+		vehicle_camera._snap_to_chase()
+	if expedition_map:
+		expedition_map.reset_for_new_seed(world_streamer.biome_manager)
+	if hud and hud.has_method("show_planet_regen_banner"):
+		hud.show_planet_regen_banner("New Planet Generated", "Seed #%d · Fresh Biosphere & Landmarks" % new_seed)
+
+func _reground_entities_after_regen() -> void:
+	var bm = world_streamer.biome_manager
+	if active_vehicle and is_instance_valid(active_vehicle):
+		var v_dir: Vector3 = active_vehicle.global_position.normalized()
+		var v_surf: Vector3 = bm.get_planet_surface_pos(v_dir)
+		if active_vehicle.global_position.length() < v_surf.length() + 0.55 or active_vehicle.global_position.length() > v_surf.length() + 3.0:
+			active_vehicle.global_position = v_surf + v_dir * 1.4
+		active_vehicle.linear_velocity = Vector3.ZERO
+		active_vehicle.angular_velocity = Vector3.ZERO
+		if active_vehicle.has_method("reset_tire_track_history"):
+			active_vehicle.reset_tire_track_history()
+
+	if player_character and is_instance_valid(player_character):
+		var p_dir: Vector3 = player_character.global_position.normalized()
+		var p_surf: Vector3 = bm.get_planet_surface_pos(p_dir)
+		if player_character.global_position.length() < p_surf.length() + 0.05 or player_character.global_position.length() > p_surf.length() + 2.0:
+			player_character.global_position = p_surf + p_dir * 0.08
+		player_character.velocity = Vector3.ZERO
+
+	if zombie_manager and zombie_manager.has_method("reground_all_zombies"):
+		zombie_manager.reground_all_zombies()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_EXIT_TREE:
+		if world_streamer and world_streamer.destruction_manager and world_streamer.destruction_manager.persistence_enabled:
+			world_streamer.destruction_manager.flush_all_dirty()
 
 func _switch_next_vehicle() -> void:
 	if not active_vehicle or not is_instance_valid(active_vehicle):

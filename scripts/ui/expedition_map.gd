@@ -65,6 +65,20 @@ func set_context(vehicle: Node3D, biome_mgr: RefCounted) -> void:
 	biome_manager = biome_mgr
 	_init_landmarks()
 
+func invalidate_topo_cache() -> void:
+	_last_topo_ms = -10000
+	_last_topo_dir = Vector3.ZERO
+	if is_open and map_viewport_rect:
+		_refresh_topo_texture(true)
+		map_viewport_rect.queue_redraw()
+
+func reset_for_new_seed(new_biome_mgr: RefCounted) -> void:
+	biome_manager = new_biome_mgr
+	explored_cells.clear()
+	_init_landmarks()
+	invalidate_topo_cache()
+	update_exploration()
+
 func _init_landmarks() -> void:
 	landmark_pois.clear()
 	if biome_manager and "PLANET_LANDMARKS" in biome_manager:

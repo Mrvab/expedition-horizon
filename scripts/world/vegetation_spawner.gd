@@ -245,8 +245,13 @@ static func _setup_grass_tuft_mesh() -> void:
 # ==============================================================================
 
 var multimesh_instances: Array[MultiMeshInstance3D] = []
+var multimeshes_by_key: Dictionary = {}
+var grass_mmi: MultiMeshInstance3D = null
 var landmark_instances: Array[Node3D] = []
 var collision_body: StaticBody3D
+var _slot_meta: Dictionary = {} # int (slot_idx) -> {pos, gx, gy, kind, refs, grass_idx}
+var _slot_colliders: Dictionary = {} # int (slot_idx) -> Array[CollisionShape3D]
+var _shape_id_to_slot: Dictionary = {} # int (shape_owner_id) -> int (slot_idx)
 
 func _ready() -> void:
 	_load_meshes()
@@ -263,6 +268,11 @@ func clear_scatter_only() -> void:
 		if is_instance_valid(mm):
 			mm.queue_free()
 	multimesh_instances.clear()
+	multimeshes_by_key.clear()
+	grass_mmi = null
+	_slot_meta.clear()
+	_slot_colliders.clear()
+	_shape_id_to_slot.clear()
 
 	if is_instance_valid(collision_body):
 		collision_body.queue_free()
@@ -453,7 +463,8 @@ static func build_vegetation_data_spherical(
 	chunk_verts: PackedVector3Array,
 	chunk_normals: PackedVector3Array,
 	subs: int,
-	skip_landmarks: bool = false
+	skip_landmarks: bool = false,
+	destroyed_veg_bits: PackedByteArray = PackedByteArray()
 ) -> Dictionary:
 	var tree_colliders: Array = []
 	var rock_colliders: Array = []
@@ -508,6 +519,57 @@ static func build_vegetation_data_spherical(
 	var grass_transforms: Array[Transform3D] = []
 	var grass_colors: Array[Color] = []
 
+	var mm_dict: Dictionary = {
+		"jungle_giant": jungle_trees,
+		"palm": palms,
+		"palm_bend": palms_bend,
+		"bush_jungle": bushes_jungle,
+		"pine": pines,
+		"pine_sketchfab": pines_sketchfab,
+		"pine_detailed": pines_detailed,
+		"pine_round": pines_round,
+		"snowy_pine": snowy_pines,
+		"birch": birches,
+		"savanna_plateau": savanna_plateaus,
+		"autumn_oak": autumn_oaks,
+		"ice_spire": ice_spires,
+		"mossy_rock": moss_rocks,
+		"mountain_rock": mtn_rocks,
+		"scree_boulder": scree_boulders,
+		"cairn": cairns,
+		"ice_boulder": ice_boulders,
+		"coastal_cliff": coastal_cliffs,
+		"desert_cactus": desert_cacti,
+		"cactus_cluster": cactus_clusters,
+		"canyon_rock": canyon_rocks,
+		"desert_boulder": desert_boulders,
+		"desert_spire": desert_spires,
+		"camp_tent": camp_tents,
+		"camp_fence": camp_fences,
+		"campfire": campfires,
+		"fern": ferns,
+		"flower_meadow": flower_meadows,
+		"clover": clovers,
+		"mushrooms": mushrooms,
+		"fallen_log": fallen_logs,
+		"tree_stump": tree_stumps,
+		"water_lily": water_lilies,
+		"glacier_crystal": crystals,
+		"frost_grass": frost_grasses,
+		"snowdrops": snowdrops,
+		"desert_succulent": succulents,
+		"savanna_thornbush": thornbushes,
+		"ruin_obelisk": ruin_obelisks,
+		"ruin_column": ruin_columns,
+		"ruin_stone_arch": ruin_stone_arches
+	}
+	var mm_keys: Array = mm_dict.keys()
+	var prev_mm_counts: PackedInt32Array = PackedInt32Array()
+	prev_mm_counts.resize(mm_keys.size())
+	prev_mm_counts.fill(0)
+	var slot_meta: Dictionary = {}
+	var has_veg_bitset: bool = (destroyed_veg_bits.size() == 85)
+
 	var landmarks: Array[Dictionary] = []
 	if not skip_landmarks:
 		landmarks = get_chunk_landmarks_spherical(f_idx, cx, cy, c_per_face, biome_mgr)
@@ -517,6 +579,17 @@ static func build_vegetation_data_spherical(
 
 	for gy in range(grid_res):
 		for gx in range(grid_res):
+			var slot_idx: int = gy * grid_res + gx
+			if has_veg_bitset:
+				var byte_i: int = slot_idx >> 3
+				var bit_m: int = 1 << (slot_idx & 7)
+				if (destroyed_veg_bits[byte_i] & bit_m) != 0:
+					continue
+
+			var prev_grass_n: int = grass_transforms.size()
+			var prev_tcol_n: int = tree_colliders.size()
+			var prev_rcol_n: int = rock_colliders.size()
+
 			var seed_u: float = (float(gx) + 0.5) / float(grid_res)
 			var seed_v: float = (float(gy) + 0.5) / float(grid_res)
 			var cell_hash: float = _hash3(float(f_idx * 100 + cx * 31 + gx), float(cy * 37 + gy), 7.13)
@@ -539,6 +612,7 @@ static func build_vegetation_data_spherical(
 					var wl_pos: Vector3 = sphere_dir * (BiomeManagerClass.PLANET_RADIUS + BiomeManagerClass.WATER_LEVEL + 0.04)
 					var b_wl: Basis = _align_basis_to(sphere_dir, rot_y).scaled(Vector3.ONE * scale_var * 1.15)
 					water_lilies.append(Transform3D(b_wl, wl_pos))
+					_record_slot_growth(slot_meta, slot_idx, gx, gy, wl_pos, mm_keys, mm_dict, prev_mm_counts, grass_transforms, prev_grass_n, tree_colliders, prev_tcol_n, rock_colliders, prev_rcol_n)
 				continue
 
 			# Skip underwater floor
@@ -573,6 +647,7 @@ static func build_vegetation_data_spherical(
 					ruin_obelisks.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.15))
 				else:
 					ruin_columns.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.15))
+				_record_slot_growth(slot_meta, slot_idx, gx, gy, pos, mm_keys, mm_dict, prev_mm_counts, grass_transforms, prev_grass_n, tree_colliders, prev_tcol_n, rock_colliders, prev_rcol_n)
 				continue
 
 			var weights: Dictionary = biome_mgr.get_biome_weights_3d(sphere_dir, elev)
@@ -614,59 +689,70 @@ static func build_vegetation_data_spherical(
 					canyon_rocks, desert_boulders, desert_spires, coastal_cliffs, flower_meadows, ruin_stone_arches,
 					camp_tents, camp_fences, campfires)
 
+			_record_slot_growth(slot_meta, slot_idx, gx, gy, pos, mm_keys, mm_dict, prev_mm_counts, grass_transforms, prev_grass_n, tree_colliders, prev_tcol_n, rock_colliders, prev_rcol_n)
+
 	return {
 		"culled": false,
 		"landmarks": landmarks,
-		"multimeshes": {
-			"jungle_giant": jungle_trees,
-			"palm": palms,
-			"palm_bend": palms_bend,
-			"bush_jungle": bushes_jungle,
-			"pine": pines,
-			"pine_sketchfab": pines_sketchfab,
-			"pine_detailed": pines_detailed,
-			"pine_round": pines_round,
-			"snowy_pine": snowy_pines,
-			"birch": birches,
-			"savanna_plateau": savanna_plateaus,
-			"autumn_oak": autumn_oaks,
-			"ice_spire": ice_spires,
-			"mossy_rock": moss_rocks,
-			"mountain_rock": mtn_rocks,
-			"scree_boulder": scree_boulders,
-			"cairn": cairns,
-			"ice_boulder": ice_boulders,
-			"coastal_cliff": coastal_cliffs,
-			"desert_cactus": desert_cacti,
-			"cactus_cluster": cactus_clusters,
-			"canyon_rock": canyon_rocks,
-			"desert_boulder": desert_boulders,
-			"desert_spire": desert_spires,
-			"camp_tent": camp_tents,
-			"camp_fence": camp_fences,
-			"campfire": campfires,
-			"fern": ferns,
-			"flower_meadow": flower_meadows,
-			"clover": clovers,
-			"mushrooms": mushrooms,
-			"fallen_log": fallen_logs,
-			"tree_stump": tree_stumps,
-			"water_lily": water_lilies,
-			"glacier_crystal": crystals,
-			"frost_grass": frost_grasses,
-			"snowdrops": snowdrops,
-			"desert_succulent": succulents,
-			"savanna_thornbush": thornbushes,
-			"ruin_obelisk": ruin_obelisks,
-			"ruin_column": ruin_columns,
-			"ruin_stone_arch": ruin_stone_arches
-		},
+		"multimeshes": mm_dict,
 		"grass_transforms": grass_transforms,
 		"grass_colors": grass_colors,
 		"tree_colliders": tree_colliders,
 		"rock_colliders": rock_colliders,
+		"slot_meta": slot_meta,
 		"is_near_player": true
 	}
+
+static func _classify_prop_kind(key: String) -> String:
+	if "ice" in key or "crystal" in key:
+		return "ice"
+	if "rock" in key or "boulder" in key or "cliff" in key or "cairn" in key or "spire" in key or "ruin" in key or "campfire" in key:
+		return "rock"
+	if "tree" in key or "palm" in key or "pine" in key or "birch" in key or "oak" in key or "savanna" in key or "jungle_giant" in key or "log" in key or "stump" in key or "fence" in key:
+		return "wood"
+	return "flora"
+
+static func _record_slot_growth(
+	slot_meta: Dictionary,
+	slot_idx: int,
+	gx: int,
+	gy: int,
+	pos: Vector3,
+	mm_keys: Array,
+	mm_dict: Dictionary,
+	prev_mm_counts: PackedInt32Array,
+	grass_transforms: Array[Transform3D],
+	prev_grass_n: int,
+	tree_colliders: Array,
+	prev_tcol_n: int,
+	rock_colliders: Array,
+	prev_rcol_n: int
+) -> void:
+	var refs: Array = []
+	var kind: String = "flora"
+	for k_i in range(mm_keys.size()):
+		var k: String = mm_keys[k_i]
+		var arr: Array = mm_dict[k]
+		var cur_n: int = arr.size()
+		if cur_n > prev_mm_counts[k_i]:
+			for idx in range(prev_mm_counts[k_i], cur_n):
+				refs.append([k, idx])
+			kind = _classify_prop_kind(k)
+			prev_mm_counts[k_i] = cur_n
+	var g_idx: int = prev_grass_n if grass_transforms.size() > prev_grass_n else -1
+	for i in range(prev_tcol_n, tree_colliders.size()):
+		tree_colliders[i]["slot"] = slot_idx
+	for i in range(prev_rcol_n, rock_colliders.size()):
+		rock_colliders[i]["slot"] = slot_idx
+	if not refs.is_empty() or g_idx >= 0:
+		slot_meta[slot_idx] = {
+			"pos": pos,
+			"gx": gx,
+			"gy": gy,
+			"kind": kind,
+			"refs": refs,
+			"grass_idx": g_idx,
+		}
 
 # ==============================================================================
 # BIOME SLOT PLACEMENT LOGIC
@@ -994,18 +1080,23 @@ func apply_vegetation_data(data: Dictionary, _biome_mgr: BiomeManagerClass = nul
 	clear_scatter_only()
 
 	var is_near_player: bool = data.get("is_near_player", true)
+	var newly_created_cb: bool = false
 	if is_near_player and not collision_body:
 		collision_body = StaticBody3D.new()
 		collision_body.name = "VegetationColliders"
-		add_child(collision_body)
+		newly_created_cb = true
 
 	if collision_body:
 		var tree_cols: Array = data.get("tree_colliders", [])
 		for tc in tree_cols:
-			_add_tree_collider(tc["pos"], tc.get("dir", tc["pos"].normalized()), tc["radius"], tc["height"])
+			_add_tree_collider(tc["pos"], tc.get("dir", tc["pos"].normalized()), tc["radius"], tc["height"], int(tc.get("slot", -1)))
 		var rock_cols: Array = data.get("rock_colliders", [])
 		for rc in rock_cols:
-			_add_rock_collider(rc["pos"], rc.get("dir", rc["pos"].normalized()), rc["radius"])
+			_add_rock_collider(rc["pos"], rc.get("dir", rc["pos"].normalized()), rc["radius"], int(rc.get("slot", -1)))
+		if newly_created_cb:
+			add_child(collision_body)
+
+	_slot_meta = data.get("slot_meta", {}).duplicate(true)
 
 	var mm_dict: Dictionary = data.get("multimeshes", {})
 	for key in mm_dict.keys():
@@ -1017,7 +1108,9 @@ func apply_vegetation_data(data: Dictionary, _biome_mgr: BiomeManagerClass = nul
 			var typed_xforms: Array[Transform3D] = []
 			for xf in xforms:
 				typed_xforms.append(xf)
-			_build_multimesh(cfg["mesh"], typed_xforms, cfg["cull"], cfg["shadow"])
+			var mmi := _build_multimesh(cfg["mesh"], typed_xforms, cfg["cull"], cfg["shadow"])
+			if mmi:
+				multimeshes_by_key[key] = mmi
 
 	var raw_grass_xforms: Array = data.get("grass_transforms", [])
 	var raw_grass_colors: Array = data.get("grass_colors", [])
@@ -1028,7 +1121,7 @@ func apply_vegetation_data(data: Dictionary, _biome_mgr: BiomeManagerClass = nul
 		var typed_gcolors: Array[Color] = []
 		for gc in raw_grass_colors:
 			typed_gcolors.append(gc)
-		_build_multimesh_with_colors(mesh_grass_clump, typed_gxforms, typed_gcolors, 95.0)
+		grass_mmi = _build_multimesh_with_colors(mesh_grass_clump, typed_gxforms, typed_gcolors, 95.0)
 
 func _instantiate_landmark(lmark_data: Dictionary) -> void:
 	var path: String = lmark_data.get("path", "")
@@ -1068,9 +1161,9 @@ func _instantiate_landmark(lmark_data: Dictionary) -> void:
 	add_child(l_body)
 	landmark_instances.append(l_body)
 
-func _build_multimesh(mesh: Mesh, transforms: Array[Transform3D], cull_distance: float = 250.0, cast_shadows: bool = true) -> void:
+func _build_multimesh(mesh: Mesh, transforms: Array[Transform3D], cull_distance: float = 250.0, cast_shadows: bool = true) -> MultiMeshInstance3D:
 	if not mesh or transforms.is_empty():
-		return
+		return null
 
 	var mm: MultiMesh = MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -1088,10 +1181,11 @@ func _build_multimesh(mesh: Mesh, transforms: Array[Transform3D], cull_distance:
 	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	add_child(mmi)
 	multimesh_instances.append(mmi)
+	return mmi
 
-func _build_multimesh_with_colors(mesh: Mesh, transforms: Array[Transform3D], colors: Array[Color], cull_distance: float = 95.0) -> void:
+func _build_multimesh_with_colors(mesh: Mesh, transforms: Array[Transform3D], colors: Array[Color], cull_distance: float = 95.0) -> MultiMeshInstance3D:
 	if not mesh or transforms.is_empty():
-		return
+		return null
 
 	var mm: MultiMesh = MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -1112,8 +1206,9 @@ func _build_multimesh_with_colors(mesh: Mesh, transforms: Array[Transform3D], co
 	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	add_child(mmi)
 	multimesh_instances.append(mmi)
+	return mmi
 
-func _add_tree_collider(pos: Vector3, sphere_dir: Vector3, radius: float, height: float) -> void:
+func _add_tree_collider(pos: Vector3, sphere_dir: Vector3, radius: float, height: float, slot_idx: int = -1) -> void:
 	if not collision_body:
 		return
 	var col: CollisionShape3D = CollisionShape3D.new()
@@ -1123,8 +1218,13 @@ func _add_tree_collider(pos: Vector3, sphere_dir: Vector3, radius: float, height
 	col.shape = cyl
 	col.transform = Transform3D(_align_basis_to(sphere_dir, 0.0), pos + sphere_dir * (height * 0.5))
 	collision_body.add_child(col)
+	if slot_idx >= 0:
+		if not _slot_colliders.has(slot_idx):
+			_slot_colliders[slot_idx] = []
+		_slot_colliders[slot_idx].append(col)
+		_shape_id_to_slot[col.get_instance_id()] = slot_idx
 
-func _add_rock_collider(pos: Vector3, sphere_dir: Vector3, radius: float) -> void:
+func _add_rock_collider(pos: Vector3, sphere_dir: Vector3, radius: float, slot_idx: int = -1) -> void:
 	if not collision_body:
 		return
 	var col: CollisionShape3D = CollisionShape3D.new()
@@ -1133,3 +1233,118 @@ func _add_rock_collider(pos: Vector3, sphere_dir: Vector3, radius: float) -> voi
 	col.shape = sphere
 	col.transform.origin = pos + sphere_dir * (sphere.radius * 0.38)
 	collision_body.add_child(col)
+	if slot_idx >= 0:
+		if not _slot_colliders.has(slot_idx):
+			_slot_colliders[slot_idx] = []
+		_slot_colliders[slot_idx].append(col)
+		_shape_id_to_slot[col.get_instance_id()] = slot_idx
+
+## Destroys trees, rocks, cacti, and flora inside blast/impact radius and persists destruction bits.
+func destroy_cells_in_radius(
+	impact_pos: Vector3,
+	radius_m: float,
+	destruction_mgr: RefCounted,
+	face_idx: int,
+	cx: int,
+	cy: int,
+	biome_mgr: RefCounted = null
+) -> Array[Dictionary]:
+	var debris: Array[Dictionary] = []
+	var to_destroy: Array[int] = []
+	var rim_r: float = radius_m + 3.0
+
+	for s_idx in _slot_meta.keys():
+		var info: Dictionary = _slot_meta[s_idx]
+		var p: Vector3 = info["pos"]
+		var d: float = p.distance_to(impact_pos)
+		if d <= radius_m:
+			to_destroy.append(int(s_idx))
+
+	for s_idx in to_destroy:
+		var desc: Dictionary = _destroy_slot_internal(s_idx, destruction_mgr, face_idx, cx, cy)
+		if not desc.is_empty():
+			debris.append(desc)
+
+	if biome_mgr != null:
+		reground_grass_in_radius(impact_pos, rim_r, biome_mgr)
+	return debris
+
+## Destroys the specific tree/rock slot associated with a raycast/shape collider hit.
+func destroy_slot_near_point(
+	hit_pos: Vector3,
+	search_rad: float,
+	destruction_mgr: RefCounted,
+	face_idx: int,
+	cx: int,
+	cy: int
+) -> Dictionary:
+	var best_slot: int = -1
+	var best_d: float = search_rad
+	for s_idx in _slot_meta.keys():
+		var info: Dictionary = _slot_meta[s_idx]
+		var refs: Array = info.get("refs", [])
+		if refs.is_empty():
+			continue
+		var p: Vector3 = info["pos"]
+		var d: float = p.distance_to(hit_pos)
+		if d <= best_d:
+			best_d = d
+			best_slot = int(s_idx)
+	if best_slot >= 0:
+		return _destroy_slot_internal(best_slot, destruction_mgr, face_idx, cx, cy)
+	return {}
+
+func _destroy_slot_internal(s_idx: int, destruction_mgr: RefCounted, face_idx: int, cx: int, cy: int) -> Dictionary:
+	if not _slot_meta.has(s_idx):
+		return {}
+	var info: Dictionary = _slot_meta[s_idx]
+	var pos: Vector3 = info["pos"]
+	var kind: String = str(info.get("kind", "flora"))
+	var refs: Array = info.get("refs", [])
+	for r in refs:
+		var k: String = str(r[0])
+		var idx: int = int(r[1])
+		var mmi: MultiMeshInstance3D = multimeshes_by_key.get(k, null)
+		if mmi and mmi.multimesh and idx >= 0 and idx < mmi.multimesh.instance_count:
+			var hide_xf := Transform3D(Basis().scaled(Vector3(0.0001, 0.0001, 0.0001)), pos - pos.normalized() * 80.0)
+			mmi.multimesh.set_instance_transform(idx, hide_xf)
+
+	var g_idx: int = int(info.get("grass_idx", -1))
+	if g_idx >= 0 and grass_mmi and grass_mmi.multimesh and g_idx < grass_mmi.multimesh.instance_count:
+		var hide_gxf := Transform3D(Basis().scaled(Vector3(0.0001, 0.0001, 0.0001)), pos - pos.normalized() * 80.0)
+		grass_mmi.multimesh.set_instance_transform(g_idx, hide_gxf)
+
+	if _slot_colliders.has(s_idx):
+		for col in _slot_colliders[s_idx]:
+			if is_instance_valid(col):
+				(col as CollisionShape3D).disabled = true
+				(col as CollisionShape3D).shape = null
+		_slot_colliders.erase(s_idx)
+
+	if destruction_mgr != null and destruction_mgr.has_method("mark_veg_cell_destroyed"):
+		destruction_mgr.mark_veg_cell_destroyed(face_idx, cx, cy, int(info["gx"]), int(info["gy"]))
+
+	_slot_meta.erase(s_idx)
+	if refs.is_empty():
+		return {}
+	return {"pos": pos, "kind": kind}
+
+func reground_grass_in_radius(impact_pos: Vector3, radius_m: float, biome_mgr: RefCounted) -> void:
+	if not grass_mmi or not grass_mmi.multimesh or not biome_mgr or not biome_mgr.has_method("get_height_3d"):
+		return
+	var mm: MultiMesh = grass_mmi.multimesh
+	var pr: float = biome_mgr.PLANET_RADIUS if "PLANET_RADIUS" in biome_mgr else BiomeManagerClass.PLANET_RADIUS
+	for s_idx in _slot_meta.keys():
+		var info: Dictionary = _slot_meta[s_idx]
+		var g_idx: int = int(info.get("grass_idx", -1))
+		if g_idx < 0 or g_idx >= mm.instance_count:
+			continue
+		var p: Vector3 = info["pos"]
+		if p.distance_to(impact_pos) <= radius_m:
+			var s_dir: Vector3 = p.normalized()
+			var new_h: float = biome_mgr.get_height_3d(s_dir)
+			var new_pos: Vector3 = s_dir * (pr + new_h - 0.04)
+			var xf: Transform3D = mm.get_instance_transform(g_idx)
+			xf.origin = new_pos
+			mm.set_instance_transform(g_idx, xf)
+			info["pos"] = new_pos
