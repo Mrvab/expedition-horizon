@@ -31,37 +31,64 @@ Drive classic V8 muscle cars across a seamless 3,000-meter spherical planet span
 
 ## 🚀 Quick Start (Windows, macOS & Linux)
 
+### Option 1: Direct Standalone Executables (Recommended — No Godot Required)
+
+Standalone self-contained executables are configured for **Windows (`x86_64`)**, **Linux (`x86_64`)**, and **macOS (`Universal` — Apple Silicon & Intel)** with all 3D models, audio banks, shaders, and scenes embedded.
+
+Download the archive for your OS from **[GitHub Releases](https://github.com/Mrvab/expedition-horizon/releases)** (or export locally into `builds/` with `./build_executables.sh`):
+
+| Platform | Direct Executable | Release Archive | Launch |
+| :--- | :--- | :--- | :--- |
+| **Windows (`x86_64`)** | `builds/windows/ExpeditionHorizon.exe` | `ExpeditionHorizon-Windows-x86_64.zip` | Double-click `ExpeditionHorizon.exe` |
+| **Linux (`x86_64`)** | `builds/linux/ExpeditionHorizon.x86_64` | `ExpeditionHorizon-Linux-x86_64.tar.gz` | `chmod +x ExpeditionHorizon.x86_64 && ./ExpeditionHorizon.x86_64` |
+| **macOS (`Universal`)** | `builds/macos/ExpeditionHorizon.app` | `ExpeditionHorizon-macOS-universal.zip` | Open the `.app` bundle *(right-click → **Open** on first launch if prompted by Gatekeeper for ad-hoc signed builds)* |
+
+---
+
+### Option 2: Run from Source (Contributors & Developers)
+
 This repository is pure GDScript + cross-platform `.glb` / `.ogg` / `.gdshader` assets with **zero platform-specific engine binaries or hardcoded OS paths**.
 
-### Prerequisites
+#### Prerequisites
 - **[Git](https://git-scm.com/)**
 - **[Godot Engine 4.7 (Standard / GDScript edition)](https://godotengine.org/download)** — compatible with Windows, macOS, and Linux (Forward+ renderer).
 
-### 1. Clone the Repository
+#### 1. Clone the Repository
 ```bash
 git clone https://github.com/Mrvab/expedition-horizon.git
 cd expedition-horizon
 ```
 
-### 2. Run the Game
+#### 2. Run from Source
 
-#### Linux / macOS
+##### Linux / macOS
 ```bash
 ./run_game.sh
 ```
-*(The launcher finds `godot4`/`godot` on your `PATH`, `/Applications/Godot.app` on macOS, or `$GODOT_BIN`, automatically imports assets on first launch, and starts the game.)*
+*(Fallback source launcher: finds `godot4`/`godot` on `PATH`, `/Applications/Godot.app` on macOS, or `$GODOT_BIN`, automatically imports assets on first launch, and starts the game.)*
 
-#### Windows
+##### Windows
 Double-click **`run_game.bat`** in File Explorer, or run from Command Prompt / PowerShell:
 ```bat
 run_game.bat
 ```
 *(You can also install Godot via `winget install GodotEngine.GodotEngine`, place `godot.exe` in the repo root, or set `GODOT_BIN`.)*
 
-#### Or via Godot Editor (Any OS)
+##### Or via Godot Editor (Any OS)
 1. Open **Godot 4.7** and click **Import**.
 2. Select `project.godot` inside the cloned folder.
 3. Let Godot finish the initial asset import (`.godot/`), then press **`F5`** to play!
+
+#### 3. Export Direct Executables Locally
+With Godot 4.7 export templates installed (`Editor → Manage Export Templates`), export all three OS builds into `builds/` (gitignored):
+```bash
+# Export direct executables into builds/linux/, builds/windows/, builds/macos/
+./build_executables.sh
+
+# Export + create release archives & SHA256SUMS.txt in builds/packages/
+./build_executables.sh --package
+```
+Tagging a release (`git tag v0.1.0 && git push origin v0.1.0`) also triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build and publish all three OS packages automatically.
 
 ---
 
@@ -166,7 +193,7 @@ Expedition Horizon is actively evolving from its current open-source **sandbox f
 - Additional vehicles, world regions, and interactive landmarks
 - Deeper mission/objective loops & world interactions
 - Combat balance, enemy variety, and performance optimizations
-- Pre-packaged cross-platform release builds alongside source cloning
+- Automated CI release builds & standalone cross-platform executables (`export_presets.cfg`, `build_executables.sh`, GitHub Releases)
 
 Contributions, bug reports, and ideas are welcome via GitHub Issues & Pull Requests!
 

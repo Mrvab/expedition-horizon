@@ -11,6 +11,9 @@
 /blender-*/
 /blender/
 
+# Exported standalone OS executables & release archives (generated via ./build_executables.sh; >100 MB)
+builds/
+
 # Secrets & local API tokens
 sketchfabkey
 .env
