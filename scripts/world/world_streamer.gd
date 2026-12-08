@@ -15,6 +15,7 @@ const BiomeManagerClass = preload("res://scripts/world/biome_manager.gd")
 const TerrainChunkClass = preload("res://scripts/world/terrain_chunk.gd")
 const VegetationSpawnerClass = preload("res://scripts/world/vegetation_spawner.gd")
 const PlanetDestructionClass = preload("res://scripts/world/planet_destruction_manager.gd")
+const SettlementManagerClass = preload("res://scripts/world/settlement_manager.gd")
 
 class SphericalChunkWorkerTask:
 	var face: int
@@ -146,6 +147,8 @@ var _defer_bg_streaming_ticks: int = 0
 
 var gravity_area: Area3D
 var ocean_sphere: MeshInstance3D
+var settlement_manager: SettlementManagerClass
+var destruction_fx_pool_ref: Node = null
 
 signal chunk_loaded(coord: Vector3i)
 signal biome_changed(new_biome_name: String, weights: Dictionary)
@@ -169,6 +172,7 @@ func load_persisted_world(p_save_dir: String = "user://planet_save") -> int:
 	if biome_manager.world_seed != loaded_seed:
 		biome_manager.set_seed(loaded_seed)
 	biome_manager.set_destruction_manager(destruction_manager)
+	TerrainChunkClass.set_settlement_shader_data(biome_manager.get_settlement_clusters())
 	return loaded_seed
 
 func _ready() -> void:
@@ -176,8 +180,10 @@ func _ready() -> void:
 		biome_manager = BiomeManagerClass.new(42)
 	if biome_manager.destruction_manager == null and destruction_manager != null:
 		biome_manager.set_destruction_manager(destruction_manager)
+	TerrainChunkClass.set_settlement_shader_data(biome_manager.get_settlement_clusters())
 	_setup_gravity_area()
 	_setup_ocean_sphere()
+	_setup_settlement_manager()
 
 func _exit_tree() -> void:
 	_wait_all_workers()
@@ -243,6 +249,15 @@ func _setup_ocean_sphere() -> void:
 	ocean_sphere.mesh = s_mesh
 	ocean_sphere.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ocean_sphere)
+
+func _setup_settlement_manager() -> void:
+	if settlement_manager:
+		return
+	settlement_manager = SettlementManagerClass.new()
+	settlement_manager.name = "SettlementManager"
+	settlement_manager.destruction_fx_pool_ref = destruction_fx_pool_ref
+	settlement_manager.setup_refs(biome_manager, destruction_manager)
+	add_child(settlement_manager)
 
 func set_target(target: Node3D) -> void:
 	target_node = target
@@ -347,7 +362,11 @@ func _process(delta: float) -> void:
 		uch.queue_free()
 		loaded_chunks.erase(ukey)
 
-	# 4. Incremental disk persistence (amortized, zero frame spikes)
+	# 4. Stream Cities & Villages with Destructible Buildings
+	if settlement_manager:
+		settlement_manager.update_streaming(p_pos, false)
+
+	# 5. Incremental disk persistence (amortized, zero frame spikes)
 	if destruction_manager and destruction_manager.persistence_enabled:
 		_autosave_accum += delta
 		if _autosave_accum >= 1.5:
@@ -408,6 +427,8 @@ func update_streaming(immediate: bool = false) -> void:
 			var ch: TerrainChunkClass = loaded_chunks[key]
 			if ch.chunk_center_world.distance_to(p_pos) <= 210.0:
 				_expand_chunk_subtiles_immediate(key, ch, p_pos)
+		if settlement_manager:
+			settlement_manager.update_streaming(p_pos, true)
 
 func _macro_subs_for_chunk(coord: Vector3i, _dist_est: float) -> int:
 	if destruction_manager and destruction_manager.get_macro_chunk_max_delta(coord.x, coord.y, coord.z) > 0.2:
@@ -886,7 +907,7 @@ func destroy_vegetation_in_radius(world_pos: Vector3, radius_m: float) -> Array[
 			continue
 		if ch.veg_spawner:
 			var d_list: Array[Dictionary] = ch.veg_spawner.destroy_cells_in_radius(
-				world_pos, radius_m, destruction_manager, ch.face_index, ch.chunk_cx, ch.chunk_cy, biome_manager
+				world_pos, radius_m, destruction_manager, ch.face_index, ch.chunk_cx, ch.chunk_cy, biome_manager, destruction_fx_pool_ref
 			)
 			for item in d_list:
 				all_debris.append(item)
@@ -900,7 +921,7 @@ func destroy_vegetation_at_point(world_pos: Vector3, search_rad: float = 2.0) ->
 			continue
 		if ch.veg_spawner:
 			var res: Dictionary = ch.veg_spawner.destroy_slot_near_point(
-				world_pos, search_rad, destruction_manager, ch.face_index, ch.chunk_cx, ch.chunk_cy
+				world_pos, search_rad, destruction_manager, ch.face_index, ch.chunk_cx, ch.chunk_cy, destruction_fx_pool_ref
 			)
 			if not res.is_empty():
 				return res
@@ -915,6 +936,8 @@ func regenerate_current_planet() -> void:
 	_pending_macro_rebuilds.clear()
 	if destruction_manager:
 		destruction_manager.clear_all_deformations(biome_manager.world_seed)
+	if settlement_manager:
+		settlement_manager.clear_all()
 
 	var p_pos: Vector3 = target_node.global_position if (target_node and is_instance_valid(target_node)) else Vector3.ZERO
 	var keys: Array = loaded_chunks.keys()
@@ -932,6 +955,8 @@ func regenerate_current_planet() -> void:
 			_expand_chunk_subtiles_immediate(c_key, ch, p_pos)
 		elif ch.chunk_center_world.distance_to(p_pos) <= detail_distance:
 			_request_chunk_subtile_expansion(c_key, ch, p_pos)
+	if settlement_manager:
+		settlement_manager.update_streaming(p_pos, true)
 
 ## Clears all chunks and regenerates the entire planet with a new random seed.
 func reset_world_for_new_seed(new_seed: int) -> void:
@@ -943,6 +968,8 @@ func reset_world_for_new_seed(new_seed: int) -> void:
 	_pending_macro_rebuilds.clear()
 	_has_streamed_once = false
 	last_reported_biome = -1
+	if settlement_manager:
+		settlement_manager.clear_all()
 
 	for key in loaded_chunks.keys():
 		var ch: TerrainChunkClass = loaded_chunks[key]
@@ -955,6 +982,10 @@ func reset_world_for_new_seed(new_seed: int) -> void:
 	if biome_manager:
 		biome_manager.set_seed(new_seed)
 		biome_manager.set_destruction_manager(destruction_manager)
+		TerrainChunkClass.set_settlement_shader_data(biome_manager.get_settlement_clusters())
+	if settlement_manager:
+		settlement_manager.biome_manager = biome_manager
+		settlement_manager.destruction_manager = destruction_manager
 
 func _commit_chunk(coord: Vector3i, data: Dictionary, need_col: bool) -> void:
 	var chunk: TerrainChunkClass = TerrainChunkClass.new(coord.x, coord.y, coord.z, chunks_per_face, int(data.get("subs", chunk_subdivisions)))

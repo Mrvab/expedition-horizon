@@ -12,6 +12,9 @@ extends RefCounted
 ## - Permafrost glacial ice shelves & arctic fjords
 ## - 16 canonical planetary landmarks with smooth quintic turnaround plazas
 
+const SettlementLayoutClass = preload("res://scripts/world/settlement_layout.gd")
+const RoadNetworkClass = preload("res://scripts/world/road_network.gd")
+
 enum BiomeType {
 	JUNGLE,
 	FOOTHILLS,
@@ -157,9 +160,28 @@ var noise_details: FastNoiseLite
 var noise_moisture: FastNoiseLite
 var noise_temperature: FastNoiseLite
 
+const SETTLEMENT_SPECS: Array[Dictionary] = [
+	{"id": "jungle_village_0", "name": "Riverbend Stilt Village", "kind": "village", "biome": BiomeType.JUNGLE, "biome_key": "jungle", "near_spawn": true},
+	{"id": "jungle_city_0", "name": "Verdant Harbor District", "kind": "city", "biome": BiomeType.JUNGLE, "biome_key": "jungle", "near_spawn": false},
+	{"id": "jungle_village_1", "name": "Emerald Palm Hamlet", "kind": "village", "biome": BiomeType.JUNGLE, "biome_key": "jungle", "near_spawn": false},
+	{"id": "foothills_city_0", "name": "Sunstone Crossing", "kind": "city", "biome": BiomeType.FOOTHILLS, "biome_key": "foothills", "near_spawn": false},
+	{"id": "foothills_village_0", "name": "Canyon Dust Settlement", "kind": "village", "biome": BiomeType.FOOTHILLS, "biome_key": "foothills", "near_spawn": false},
+	{"id": "foothills_village_1", "name": "Drywash Homestead", "kind": "village", "biome": BiomeType.FOOTHILLS, "biome_key": "foothills", "near_spawn": false},
+	{"id": "mountain_city_0", "name": "Boreas Alpine Township", "kind": "city", "biome": BiomeType.MOUNTAIN, "biome_key": "mountain", "near_spawn": false},
+	{"id": "mountain_village_0", "name": "Timberline Logging Camp", "kind": "village", "biome": BiomeType.MOUNTAIN, "biome_key": "mountain", "near_spawn": false},
+	{"id": "mountain_village_1", "name": "Pinecrest Chalet Hamlet", "kind": "village", "biome": BiomeType.MOUNTAIN, "biome_key": "mountain", "near_spawn": false},
+	{"id": "glacier_city_0", "name": "Cryo-Station Borealis", "kind": "city", "biome": BiomeType.GLACIER, "biome_key": "glacier", "near_spawn": false},
+	{"id": "glacier_village_0", "name": "Ice-Shelf Outpost", "kind": "village", "biome": BiomeType.GLACIER, "biome_key": "glacier", "near_spawn": false},
+	{"id": "glacier_village_1", "name": "Frostpoint Research Camp", "kind": "village", "biome": BiomeType.GLACIER, "biome_key": "glacier", "near_spawn": false}
+]
+
 var world_seed: int = 42
 var _scenic_start_dir_cache: Vector3 = Vector3.ZERO
 var destruction_manager: RefCounted = null
+var road_network: RefCounted = null
+var settlement_clusters: Array[Dictionary] = []
+var _settlement_dirs: PackedVector3Array = PackedVector3Array()
+var _settlement_min_dots: PackedFloat32Array = PackedFloat32Array()
 
 func _init(seed_val: int = 42) -> void:
 	world_seed = seed_val
@@ -172,6 +194,57 @@ func set_seed(new_seed: int) -> void:
 	world_seed = new_seed
 	_scenic_start_dir_cache = Vector3.ZERO
 	_setup_noises()
+
+func get_settlement_clusters() -> Array[Dictionary]:
+	return settlement_clusters
+
+func get_settlement_at_dir(dir: Vector3, extra_margin_m: float = 12.0) -> Dictionary:
+	var u_dir: Vector3 = dir.normalized()
+	for s in settlement_clusters:
+		var s_dir: Vector3 = s["dir"]
+		var ang: float = u_dir.angle_to(s_dir)
+		if ang * PLANET_RADIUS <= float(s["clear_radius_m"]) + extra_margin_m:
+			return s
+	return {}
+
+func get_settlement_surface_at_dir(dir: Vector3) -> Dictionary:
+	var u_dir: Vector3 = dir.normalized()
+	for s in settlement_clusters:
+		var s_dir: Vector3 = s["dir"]
+		if u_dir.dot(s_dir) < float(s["min_dot"]):
+			continue
+		if u_dir.angle_to(s_dir) * PLANET_RADIUS > float(s["clear_radius_m"]) + 6.0:
+			continue
+		var local_xz: Vector2 = SettlementLayoutClass.dir_to_local_xz(s, u_dir, PLANET_RADIUS)
+		var zinfo: Dictionary = SettlementLayoutClass.query_local_zone(s, local_xz)
+		var zone: String = str(zinfo.get("zone", "none"))
+		var paved: bool = zone in ["road", "plaza", "sidewalk", "park_path"]
+		return {
+			"in_settlement": true,
+			"on_road": zone == "road",
+			"paved": paved,
+			"zone": zone,
+			"road_class": int(zinfo.get("road_class", -1)),
+			"route_name": str(s.get("name", "")),
+			"biome": int(s["biome"]),
+			"biome_key": str(s["biome_key"]),
+			"cluster": s,
+		}
+	if road_network != null and road_network.has_method("query_road_at_dir"):
+		var rinfo: Dictionary = road_network.query_road_at_dir(u_dir)
+		if bool(rinfo.get("on_road", false)):
+			var r_zone: String = str(rinfo.get("zone", "road"))
+			return {
+				"in_settlement": false,
+				"on_road": r_zone == "road",
+				"paved": r_zone in ["road", "shoulder", "plaza", "sidewalk", "park_path"],
+				"zone": r_zone,
+				"road_class": int(rinfo.get("road_class", 0)),
+				"route_name": str(rinfo.get("route_name", "Inter-Biome Highway")),
+				"road_dist_m": float(rinfo.get("dist_m", 0.0)),
+				"road_hw": float(rinfo.get("half_width", 5.0)),
+			}
+	return {"in_settlement": false, "on_road": false, "paved": false, "zone": "none", "road_class": -1, "route_name": ""}
 
 func _setup_noises() -> void:
 	# Continental landmasses vs ocean basins (wavelength ~ 2400m)
@@ -252,6 +325,345 @@ func _setup_noises() -> void:
 	noise_temperature.fractal_type = FastNoiseLite.FRACTAL_FBM
 	noise_temperature.fractal_octaves = 2
 
+	road_network = null
+	_generate_settlement_clusters()
+	road_network = RoadNetworkClass.new()
+	road_network.build(self, settlement_clusters, PLANET_LANDMARKS, world_seed)
+
+func _sample_settlement_relief(cand_dir: Vector3, is_city: bool) -> Dictionary:
+	var u_dir: Vector3 = cand_dir.normalized()
+	var axes: Dictionary = SettlementLayoutClass.compute_rotated_axes(u_dir, 0.0)
+	var r_v: Vector3 = axes["right"]
+	var f_v: Vector3 = axes["fwd"]
+	var probe_r: float = 96.0 if is_city else 46.0
+
+	var h_c: float = get_base_height_3d(u_dir)
+	var min_h: float = h_c
+	var max_h: float = h_c
+	var sum_h: float = h_c
+
+	var h_px: float = get_base_height_3d((u_dir * PLANET_RADIUS + r_v * probe_r).normalized())
+	var h_nx: float = get_base_height_3d((u_dir * PLANET_RADIUS - r_v * probe_r).normalized())
+	var h_pz: float = get_base_height_3d((u_dir * PLANET_RADIUS + f_v * probe_r).normalized())
+	var h_nz: float = get_base_height_3d((u_dir * PLANET_RADIUS - f_v * probe_r).normalized())
+
+	for hp in [h_px, h_nx, h_pz, h_nz]:
+		min_h = minf(min_h, hp)
+		max_h = maxf(max_h, hp)
+		sum_h += hp
+
+	var diag_r: float = probe_r * 0.7071
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var hd: float = get_base_height_3d((u_dir * PLANET_RADIUS + (r_v * sx + f_v * sz) * diag_r).normalized())
+			min_h = minf(min_h, hd)
+			max_h = maxf(max_h, hd)
+			sum_h += hd
+
+	var gx: float = (h_px - h_nx) / (2.0 * probe_r)
+	var gz: float = (h_pz - h_nz) / (2.0 * probe_r)
+	var grad_3d: Vector3 = r_v * gx + f_v * gz
+	var max_slope_tan: float = 0.0436 # <= 2.5 deg max regional tilt across settlement
+	if grad_3d.length() > max_slope_tan:
+		grad_3d = grad_3d.normalized() * max_slope_tan
+
+	return {
+		"mean_h": sum_h / 9.0,
+		"min_h": min_h,
+		"max_h": max_h,
+		"relief": max_h - min_h,
+		"grad_3d": grad_3d,
+	}
+
+func _make_settlement_entry(spec: Dictionary, s_dir: Vector3, elev: float, yaw: float, variant: int, grad_3d: Vector3) -> Dictionary:
+	var is_city: bool = (spec["kind"] == "city")
+	var core_r_m: float = 92.0 if is_city else 40.0
+	var total_r_m: float = 148.0 if is_city else 80.0
+	var clear_r_m: float = 115.0 if is_city else 54.0
+	var radius_rad: float = core_r_m / PLANET_RADIUS
+	var total_rad: float = total_r_m / PLANET_RADIUS
+	var blend_rad: float = total_rad - radius_rad
+	var u_dir: Vector3 = s_dir.normalized()
+	var axes: Dictionary = SettlementLayoutClass.compute_rotated_axes(u_dir, yaw)
+	var r_v: Vector3 = axes["right"]
+	var f_v: Vector3 = axes["fwd"]
+	var slope_xz := Vector2(grad_3d.dot(r_v), grad_3d.dot(f_v))
+	var clamped_elev: float = clampf(elev, WATER_LEVEL + 3.2, 92.0)
+	var b_key: String = str(spec["biome_key"])
+	var spoke_count: int = 4 if b_key == "glacier" else 5
+
+	var entry: Dictionary = {
+		"id": spec["id"],
+		"name": spec["name"],
+		"kind": spec["kind"],
+		"biome": spec["biome"],
+		"biome_key": b_key,
+		"variant": variant,
+		"spoke_count": spoke_count,
+		"dir": u_dir,
+		"right_vec": r_v,
+		"fwd_vec": f_v,
+		"slope_xz": slope_xz,
+		"elevation": clamped_elev,
+		"yaw": yaw,
+		"radius_rad": radius_rad,
+		"blend_rad": blend_rad,
+		"total_rad": total_rad,
+		"min_dot": cos(total_rad + 0.002),
+		"clear_radius_m": clear_r_m,
+		"layout_geom": {},
+		"entry_gates": [],
+		"planned_lots": [],
+		"lot_pads": [],
+	}
+
+	var geom: Dictionary = SettlementLayoutClass.build_layout_geometry(entry)
+	entry["layout_geom"] = geom
+	var world_gates: Array[Dictionary] = []
+	for g in geom.get("entry_gates", []):
+		var gd: Dictionary = g
+		var gpos2: Vector2 = gd["pos"]
+		var gdir2: Vector2 = gd["dir"]
+		var w_dir: Vector3 = SettlementLayoutClass.local_xz_to_dir(entry, gpos2, PLANET_RADIUS)
+		var w_tan: Vector3 = (r_v * gdir2.x + f_v * gdir2.y).normalized()
+		world_gates.append({
+			"id": str(gd["id"]),
+			"pos": gpos2,
+			"dir": gdir2,
+			"width": float(gd.get("width", 8.0)),
+			"road_class": float(gd.get("road_class", 1.0)),
+			"world_dir": w_dir,
+			"world_tangent": w_tan,
+			"elev": clamped_elev + gpos2.x * slope_xz.x + gpos2.y * slope_xz.y,
+		})
+	entry["entry_gates"] = world_gates
+
+	var lots: Array[Dictionary] = SettlementLayoutClass.build_cluster_lot_plan(entry, world_seed)
+	var lot_pads: Array[Dictionary] = []
+	for lot in lots:
+		var lp2: Vector2 = lot["pos"]
+		var rot_y: float = float(lot["rot_y"])
+		var grad_lot_h: float = clamped_elev + lp2.x * slope_xz.x + lp2.y * slope_xz.y
+		var lot_dir: Vector3 = SettlementLayoutClass.local_xz_to_dir(entry, lp2, PLANET_RADIUS)
+		var raw_lot_h: float = get_base_height_3d(lot_dir)
+		var lot_h: float = maxf(WATER_LEVEL + 2.4, lerpf(raw_lot_h, grad_lot_h, 0.90))
+		lot["elev"] = lot_h
+		var rext: Vector2 = lot["raw_ext"]
+		lot_pads.append({
+			"pos": lp2,
+			"hx": float(rext.x) + 0.6,
+			"hz": float(rext.y) + 0.6,
+			"cos_r": cos(rot_y),
+			"sin_r": sin(rot_y),
+			"elev": lot_h,
+		})
+	entry["planned_lots"] = lots
+	entry["lot_pads"] = lot_pads
+	return entry
+
+func _is_clear_of_landmarks_and_settlements(cand_dir: Vector3, min_landmark_rad: float, min_settlement_rad: float, min_city_rad: float, is_city: bool) -> bool:
+	for poi in PLANET_LANDMARKS:
+		var p_dir: Vector3 = (poi["dir"] as Vector3).normalized()
+		if cand_dir.angle_to(p_dir) < min_landmark_rad:
+			return false
+	for s in settlement_clusters:
+		var s_dir: Vector3 = s["dir"]
+		var req_rad: float = min_city_rad if (is_city and s["kind"] == "city") else min_settlement_rad
+		if cand_dir.angle_to(s_dir) < req_rad:
+			return false
+	return true
+
+func _generate_settlement_clusters() -> void:
+	settlement_clusters.clear()
+	# Ensure scenic spawn is computed on raw terrain prior to adding settlement pads
+	var spawn_dir: Vector3 = get_scenic_start_location().normalized()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = world_seed * 7919 + 131
+
+	var perp1: Vector3 = Vector3(-spawn_dir.z, 0.0, spawn_dir.x).normalized()
+	if absf(spawn_dir.y) > 0.9:
+		perp1 = Vector3(1.0, 0.0, 0.0)
+	var perp2: Vector3 = spawn_dir.cross(perp1).normalized()
+
+	# 1. Place the near-spawn Emerald Rainforest Village (260m-620m from spawn) on gentle ground
+	var near_spec: Dictionary = SETTLEMENT_SPECS[0]
+	var best_near_dir: Vector3 = Vector3.ZERO
+	var best_near_relief: Dictionary = {}
+	var best_near_score: float = -99999.0
+	for ring_m in [280.0, 340.0, 410.0, 480.0, 560.0, 640.0]:
+		var ang_r: float = ring_m / PLANET_RADIUS
+		for step_i in range(28):
+			var theta: float = (float(step_i) / 28.0) * TAU + rng.randf_range(0.0, 0.20)
+			var cand: Vector3 = (spawn_dir + (perp1 * cos(theta) + perp2 * sin(theta)) * ang_r).normalized()
+			if not _is_clear_of_landmarks_and_settlements(cand, 0.052, 0.10, 0.20, false):
+				continue
+			var h: float = get_base_height_3d(cand)
+			if h < WATER_LEVEL + 3.0 or h > 52.0:
+				continue
+			var w: Dictionary = get_biome_weights_3d(cand, h)
+			if float(w["jungle"]) < 0.36:
+				continue
+			var rf: float = get_river_factor_3d(cand)
+			if rf > 0.28:
+				continue
+			var norm: Vector3 = get_normal_3d(cand)
+			var flat_dot: float = norm.dot(cand)
+			if flat_dot < 0.94:
+				continue
+			var rel: Dictionary = _sample_settlement_relief(cand, false)
+			if float(rel["min_h"]) < WATER_LEVEL + 2.2:
+				continue
+			var score: float = float(w["jungle"]) * 3.0 + flat_dot * 6.0 - float(rel["relief"]) * 0.45 - rf * 2.5 - absf(ring_m - 360.0) * 0.004
+			if score > best_near_score:
+				best_near_score = score
+				best_near_dir = cand
+				best_near_relief = rel
+
+	if best_near_dir == Vector3.ZERO:
+		best_near_dir = (spawn_dir + perp1 * (340.0 / PLANET_RADIUS)).normalized()
+		best_near_relief = _sample_settlement_relief(best_near_dir, false)
+	settlement_clusters.append(_make_settlement_entry(
+		near_spec,
+		best_near_dir,
+		float(best_near_relief.get("mean_h", WATER_LEVEL + 5.0)),
+		rng.randf() * TAU,
+		SettlementLayoutClass.VariantKind.VILLAGE_ORGANIC_CLUSTER,
+		best_near_relief.get("grad_3d", Vector3.ZERO)
+	))
+
+	# 2. Pre-sample 1800 Fibonacci-sphere candidate locations to find naturally level sites
+	var rot_basis := Basis(
+		Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)).normalized(),
+		rng.randf() * TAU
+	).orthonormalized()
+	var golden_ang: float = PI * (3.0 - sqrt(5.0))
+	var candidates: Array[Dictionary] = []
+	var total_samples: int = 1800
+	for i in range(total_samples):
+		var y: float = 1.0 - (float(i) / float(total_samples - 1)) * 2.0
+		var rr: float = sqrt(maxf(0.0, 1.0 - y * y))
+		var th: float = golden_ang * float(i)
+		var d: Vector3 = (rot_basis * Vector3(cos(th) * rr, y, sin(th) * rr)).normalized()
+		if d.angle_to(spawn_dir) < 0.18:
+			continue
+		var h: float = get_base_height_3d(d)
+		if h < WATER_LEVEL + 2.4:
+			continue
+		var norm: Vector3 = get_normal_3d(d)
+		var flat_dot: float = norm.dot(d)
+		if flat_dot < 0.86:
+			continue
+		var w: Dictionary = get_biome_weights_3d(d, h)
+		var rf: float = get_river_factor_3d(d)
+		candidates.append({
+			"dir": d,
+			"h": h,
+			"weights": w,
+			"river_f": rf,
+			"flat_dot": flat_dot,
+		})
+
+	# Place Cities before Villages so Cities claim prime broad flat plateaus in each biome
+	var ordered_specs: Array[Dictionary] = []
+	for s_spec in SETTLEMENT_SPECS:
+		if bool(s_spec.get("near_spawn", false)):
+			continue
+		if s_spec["kind"] == "city":
+			ordered_specs.append(s_spec)
+	for s_spec in SETTLEMENT_SPECS:
+		if bool(s_spec.get("near_spawn", false)):
+			continue
+		if s_spec["kind"] != "city":
+			ordered_specs.append(s_spec)
+
+	var city_idx: int = 0
+	for spec in ordered_specs:
+		var b_key: String = spec["biome_key"]
+		var is_city: bool = (spec["kind"] == "city")
+		var chosen: Dictionary = {}
+		var chosen_rel: Dictionary = {}
+
+		# Multi-pass progressive relaxation with strict neighborhood relief verification
+		var passes: Array[Dictionary] = [
+			{"min_w": 0.46, "min_h": WATER_LEVEL + 3.8, "max_h": 82.0 if b_key == "mountain" else 64.0, "min_flat": 0.960 if is_city else 0.945, "max_rf": 0.20, "max_rel": 9.0 if is_city else 6.5, "lm_r": 0.068, "st_r": 0.14, "ct_r": 0.28},
+			{"min_w": 0.34, "min_h": WATER_LEVEL + 2.8, "max_h": 90.0, "min_flat": 0.92, "max_rf": 0.32, "max_rel": 13.5 if is_city else 9.5, "lm_r": 0.055, "st_r": 0.10, "ct_r": 0.18},
+			{"min_w": 0.10, "min_h": WATER_LEVEL + 2.4, "max_h": 96.0, "min_flat": 0.86, "max_rf": 0.65, "max_rel": 22.0, "lm_r": 0.042, "st_r": 0.07, "ct_r": 0.10},
+		]
+
+		for p_cfg in passes:
+			# Gather top pre-scored candidates first to run 9-point relief audit fast
+			var short_list: Array[Dictionary] = []
+			for c in candidates:
+				var bw: float = float(c["weights"][b_key])
+				if bw < float(p_cfg["min_w"]):
+					continue
+				var ch: float = float(c["h"])
+				if ch < float(p_cfg["min_h"]) or ch > float(p_cfg["max_h"]):
+					continue
+				if float(c["flat_dot"]) < float(p_cfg["min_flat"]):
+					continue
+				if float(c["river_f"]) > float(p_cfg["max_rf"]):
+					continue
+				var cd: Vector3 = c["dir"]
+				if not _is_clear_of_landmarks_and_settlements(cd, float(p_cfg["lm_r"]), float(p_cfg["st_r"]), float(p_cfg["ct_r"]), is_city):
+					continue
+				var pre_sc: float = bw * 4.5 + float(c["flat_dot"]) * 4.0 - float(c["river_f"]) * 1.5
+				var item := c.duplicate()
+				item["pre_sc"] = pre_sc
+				short_list.append(item)
+
+			short_list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				return float(a["pre_sc"]) > float(b["pre_sc"])
+			)
+			var best_sc: float = -99999.0
+			var check_n: int = mini(short_list.size(), 18)
+			for ci in range(check_n):
+				var cand_item: Dictionary = short_list[ci]
+				var rel: Dictionary = _sample_settlement_relief(cand_item["dir"], is_city)
+				if float(rel["min_h"]) < WATER_LEVEL + 2.2:
+					continue
+				if float(rel["relief"]) > float(p_cfg["max_rel"]):
+					continue
+				var sc: float = float(cand_item["pre_sc"]) - float(rel["relief"]) * 0.42
+				if sc > best_sc:
+					best_sc = sc
+					chosen = cand_item
+					chosen_rel = rel
+			if not chosen.is_empty():
+				break
+
+		if chosen.is_empty() and not candidates.is_empty():
+			chosen = candidates[rng.randi() % candidates.size()]
+			chosen_rel = _sample_settlement_relief(chosen["dir"], is_city)
+		var f_dir: Vector3 = chosen.get("dir", Vector3(0.5, 0.2, 0.8).normalized())
+		var f_h: float = float(chosen_rel.get("mean_h", chosen.get("h", WATER_LEVEL + 5.0)))
+		var v_kind: int = SettlementLayoutClass.VariantKind.VILLAGE_ORGANIC_CLUSTER
+		if is_city:
+			match b_key:
+				"jungle":
+					v_kind = SettlementLayoutClass.VariantKind.CITY_GRID_RING
+				"foothills":
+					v_kind = SettlementLayoutClass.VariantKind.CITY_BOULEVARD_DISTRICTS
+				"mountain", "glacier":
+					v_kind = SettlementLayoutClass.VariantKind.CITY_RADIAL_HUB
+				_:
+					v_kind = city_idx % 3
+			city_idx += 1
+		settlement_clusters.append(_make_settlement_entry(
+			spec,
+			f_dir,
+			f_h,
+			rng.randf() * TAU,
+			v_kind,
+			chosen_rel.get("grad_3d", Vector3.ZERO)
+		))
+
+	_settlement_dirs.resize(settlement_clusters.size())
+	_settlement_min_dots.resize(settlement_clusters.size())
+	for si in range(settlement_clusters.size()):
+		_settlement_dirs[si] = settlement_clusters[si]["dir"]
+		_settlement_min_dots[si] = float(settlement_clusters[si]["min_dot"])
+
 func _smoothstep(edge0: float, edge1: float, x: float) -> float:
 	var t: float = clampf((x - edge0) / maxf(0.0001, edge1 - edge0), 0.0, 1.0)
 	return t * t * (3.0 - 2.0 * t)
@@ -302,12 +714,19 @@ func sample_base_vertex_3d(dir: Vector3) -> Dictionary:
 		"moisture": moist,
 	}
 
-func _compute_base_height_with_climate(unit_dir: Vector3, temp: float, moist: float, river_f: float) -> float:
+func _get_raw_height_for_road(dir: Vector3) -> float:
+	var unit_dir: Vector3 = dir.normalized()
+	var temp: float = get_temperature_3d(unit_dir)
+	var moist: float = get_moisture_3d(unit_dir)
+	var river_f: float = get_river_factor_3d(unit_dir)
+	return _compute_base_height_with_climate(unit_dir, temp, moist, river_f, false)
+
+func _compute_base_height_with_climate(unit_dir: Vector3, temp: float, moist: float, river_f: float, apply_overlays: bool = true) -> float:
 	var p: Vector3 = unit_dir * PLANET_RADIUS
 
 	# 1. Continental landmasses & coastal shelves
 	var base_n: float = noise_base.get_noise_3dv(p)
-	# Ensure landmark regions remain supported on continental shelves
+	# Ensure landmark regions remain supported on continental shelves (settlements already sit on dry flat plateaus)
 	var landmark_land_boost: float = 0.0
 	for poi in PLANET_LANDMARKS:
 		var p_dir: Vector3 = (poi["dir"] as Vector3).normalized()
@@ -358,19 +777,66 @@ func _compute_base_height_with_climate(unit_dir: Vector3, temp: float, moist: fl
 		var target_bed: float = lerpf(WATER_LEVEL - 1.55, raw_h - 11.5, _smoothstep(24.0, 36.0, raw_h))
 		raw_h = lerpf(raw_h, minf(raw_h, target_bed), river_f * valley_mask * (1.0 - landmark_land_boost * 0.85))
 
-	# 8. Planetary Landmark Turnaround Plazas (quintic smootherstep, wide drivable approaches)
-	for poi in PLANET_LANDMARKS:
-		var p_dir: Vector3 = (poi["dir"] as Vector3).normalized()
-		var ang: float = unit_dir.angle_to(p_dir)
-		var inner_r: float = poi["radius_rad"]
-		var blend_w: float = poi["blend_rad"] * 1.45
-		if ang < (inner_r + blend_w):
-			var st: float = 1.0
-			if ang > inner_r:
-				st = 1.0 - _smootherstep(inner_r, inner_r + blend_w, ang)
-			var target_elev: float = poi["elevation"]
-			raw_h = lerpf(raw_h, target_elev, st)
-			break
+	# 8. Planetary Landmark & Settlement Turnaround Plazas (quintic smootherstep, wide drivable approaches)
+	var flattened_landmark: bool = false
+	var settlement_core_blend: float = 0.0
+	if apply_overlays:
+		for poi in PLANET_LANDMARKS:
+			var p_dir: Vector3 = (poi["dir"] as Vector3).normalized()
+			var ang: float = unit_dir.angle_to(p_dir)
+			var inner_r: float = poi["radius_rad"]
+			var blend_w: float = poi["blend_rad"] * 1.45
+			if ang < (inner_r + blend_w):
+				var st: float = 1.0
+				if ang > inner_r:
+					st = 1.0 - _smootherstep(inner_r, inner_r + blend_w, ang)
+				var target_elev: float = poi["elevation"]
+				raw_h = lerpf(raw_h, target_elev, st)
+				flattened_landmark = true
+				break
+
+		if not flattened_landmark:
+			var use_fast_sc: bool = (_settlement_dirs.size() == settlement_clusters.size())
+			var sc_count: int = settlement_clusters.size()
+			for si in range(sc_count):
+				var s_dir: Vector3 = _settlement_dirs[si] if use_fast_sc else (settlement_clusters[si]["dir"] as Vector3)
+				var min_d: float = _settlement_min_dots[si] if use_fast_sc else float(settlement_clusters[si]["min_dot"])
+				if unit_dir.dot(s_dir) < min_d:
+					continue
+				var s: Dictionary = settlement_clusters[si]
+				var s_ang: float = unit_dir.angle_to(s_dir)
+				var s_inner: float = float(s["radius_rad"])
+				var s_total: float = float(s["total_rad"])
+				if s_ang < s_total:
+					var rel_m: Vector3 = (unit_dir - s_dir) * PLANET_RADIUS
+					var local_xz := Vector2(rel_m.dot(s["right_vec"]), rel_m.dot(s["fwd_vec"]))
+					var slope_xz: Vector2 = s["slope_xz"]
+					var grad_h: float = float(s["elevation"]) + local_xz.x * slope_xz.x + local_xz.y * slope_xz.y
+					var st_s: float = 1.0
+					if s_ang > s_inner:
+						st_s = 1.0 - _smootherstep(s_inner, s_total, s_ang)
+					settlement_core_blend = 1.0 - _smootherstep(s_inner * 0.88, s_inner * 1.04, s_ang)
+					# Gentle terrain-following regional grading (zero ditch/crater rim)
+					raw_h = lerpf(raw_h, grad_h, st_s * 0.84)
+					# Level individual building lots locally with tight 3.6m transition
+					for lp in s["lot_pads"]:
+						var d_vec: Vector2 = local_xz - (lp["pos"] as Vector2)
+						var ca: float = float(lp["cos_r"])
+						var sa: float = float(lp["sin_r"])
+						var lx: float = absf(d_vec.x * ca - d_vec.y * sa) - float(lp["hx"])
+						var lz: float = absf(d_vec.x * sa + d_vec.y * ca) - float(lp["hz"])
+						var obb_d: float = Vector2(maxf(lx, 0.0), maxf(lz, 0.0)).length()
+						if obb_d < 3.6:
+							var lt: float = 1.0 - _smootherstep(0.0, 3.6, obb_d)
+							raw_h = lerpf(raw_h, float(lp["elev"]), lt)
+					break
+
+			# 9. Smooth Cross-Slope & Approach Highway Grading along RoadNetwork splines
+			if road_network != null and settlement_core_blend < 0.99:
+				var rg: Dictionary = road_network.query_road_grading_at_dir(unit_dir)
+				if bool(rg["has_road"]):
+					var rw: float = float(rg["weight"]) * (1.0 - settlement_core_blend)
+					raw_h = lerpf(raw_h, float(rg["h_target"]), clampf(rw, 0.0, 1.0))
 
 	return raw_h
 

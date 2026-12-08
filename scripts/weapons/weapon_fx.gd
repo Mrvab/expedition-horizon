@@ -3,13 +3,13 @@ extends Node3D
 
 ## WeaponFX
 ## Manages shader-driven transient visual effects for firearms, impacts, and RPG-7 rockets:
-## - Dual-quad randomized muzzle flashes with dynamic light
-## - Camera-facing glowing bullet tracer strips
-## - Smoke/spark bullet & surface impact bursts
+## - Pre-allocated ring-pooled muzzle flashes, bullet tracers, and smoke puffs (zero GC/node churn)
+## - Sketchfab-backed debris shard bursts & falling physics slabs via DestructionFXPool
 ## - RPG-7 rockets with procedural thruster plume shader, billboard smoke trail, and spatial audio
 ## - Multi-stage RPG explosions (3D FBM fireball, shockwave ring, billowing smoke, ground crack decal)
 
 const ZombieCharacterClass = preload("res://scripts/enemies/zombie_character.gd")
+const DestructionFXPoolClass = preload("res://scripts/systems/destruction_fx_pool.gd")
 
 const SH_MUZZLE: Shader = preload("res://assets/shaders/vfx_muzzle_flash.gdshader")
 const SH_TRACER: Shader = preload("res://assets/shaders/vfx_bullet_tracer.gdshader")
@@ -19,14 +19,27 @@ const SH_SMOKE: Shader = preload("res://assets/shaders/vfx_smoke_puff.gdshader")
 const SH_PLUME: Shader = preload("res://assets/shaders/vfx_rocket_plume.gdshader")
 const SH_CRACK: Shader = preload("res://assets/shaders/vfx_blast_crack_decal.gdshader")
 
+const POOL_TRACERS: int = 28
+const POOL_FLASHES: int = 20
+const POOL_SMOKE: int = 36
+const POOL_EXPLOSIONS: int = 6
+const POOL_DECALS: int = 8
+
 var _tracers: Array[Dictionary] = []
 var _flashes: Array[Dictionary] = []
 var _explosions: Array[Dictionary] = []
 var _smoke_puffs: Array[Dictionary] = []
 var _decals: Array[Dictionary] = []
 var _rockets: Array[Dictionary] = []
-var _debris: Array[Dictionary] = []
 var world_streamer_ref: Node = null
+var destruction_fx_pool_ref: DestructionFXPoolClass = null
+
+var _tracer_pool: Array[Dictionary] = []
+var _flash_pool: Array[Dictionary] = []
+var _smoke_pool: Array[Dictionary] = []
+var _explosion_pool: Array[Dictionary] = []
+var _decal_pool: Array[Dictionary] = []
+var _pools_initialized: bool = false
 
 static var _quad_mesh: QuadMesh
 static var _plume_quad_mesh: QuadMesh
@@ -37,8 +50,136 @@ static var _cyl_mesh: CylinderMesh
 static var _warhead_mesh: CylinderMesh
 static var _debris_mesh: BoxMesh
 
+func _ready() -> void:
+	_ensure_meshes()
+	_init_fx_pools()
+
 func set_world_streamer(ws: Node) -> void:
 	world_streamer_ref = ws
+	if destruction_fx_pool_ref and is_instance_valid(destruction_fx_pool_ref) and ws and "biome_manager" in ws:
+		destruction_fx_pool_ref.setup_refs(ws.biome_manager, null)
+
+func set_destruction_fx_pool(pool: DestructionFXPoolClass) -> void:
+	destruction_fx_pool_ref = pool
+
+func _ensure_fx_pool() -> DestructionFXPoolClass:
+	if destruction_fx_pool_ref and is_instance_valid(destruction_fx_pool_ref):
+		return destruction_fx_pool_ref
+	var p := DestructionFXPoolClass.new()
+	p.name = "AutoDestructionFXPool"
+	if world_streamer_ref and is_instance_valid(world_streamer_ref) and "biome_manager" in world_streamer_ref:
+		p.setup_refs(world_streamer_ref.biome_manager, null)
+	add_child(p)
+	destruction_fx_pool_ref = p
+	return p
+
+func _init_fx_pools() -> void:
+	if _pools_initialized:
+		return
+	_pools_initialized = true
+	_ensure_meshes()
+
+	for i in range(POOL_TRACERS):
+		var mi := MeshInstance3D.new()
+		mi.name = "TracerSlot_%d" % i
+		mi.mesh = _quad_mesh
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visible = false
+		var mat := ShaderMaterial.new()
+		mat.shader = SH_TRACER
+		mi.material_override = mat
+		add_child(mi)
+		_tracer_pool.append({"node": mi, "mat": mat, "active": false, "t": 0.0, "dur": 0.085})
+
+	for i in range(POOL_FLASHES):
+		var holder := Node3D.new()
+		holder.name = "FlashSlot_%d" % i
+		holder.visible = false
+		var mat := ShaderMaterial.new()
+		mat.shader = SH_MUZZLE
+		var q0 := MeshInstance3D.new()
+		q0.mesh = _quad_mesh
+		q0.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		q0.material_override = mat
+		var q1 := MeshInstance3D.new()
+		q1.mesh = _quad_mesh
+		q1.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		q1.material_override = mat
+		q1.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		holder.add_child(q0)
+		holder.add_child(q1)
+		var light := OmniLight3D.new()
+		light.light_color = Color(1.0, 0.78, 0.42)
+		light.light_energy = 0.0
+		light.visible = false
+		holder.add_child(light)
+		add_child(holder)
+		_flash_pool.append({
+			"node": holder, "q0": q0, "q1": q1, "mat": mat, "light": light,
+			"base_energy": 0.0, "active": false, "t": 0.0, "dur": 0.09,
+		})
+
+	for i in range(POOL_SMOKE):
+		var puff := MeshInstance3D.new()
+		puff.name = "SmokeSlot_%d" % i
+		puff.mesh = _quad_mesh
+		puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		puff.visible = false
+		var mat := ShaderMaterial.new()
+		mat.shader = SH_SMOKE
+		puff.material_override = mat
+		add_child(puff)
+		_smoke_pool.append({
+			"node": puff, "mat": mat, "vel": Vector3.ZERO,
+			"s0": 0.35, "s1": 1.2, "active": false, "t": 0.0, "dur": 0.85,
+		})
+
+	for i in range(POOL_EXPLOSIONS):
+		var holder := Node3D.new()
+		holder.name = "ExplosionSlot_%d" % i
+		holder.visible = false
+		var fireball := MeshInstance3D.new()
+		fireball.mesh = _fireball_sphere_mesh
+		fireball.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var fire_mat := ShaderMaterial.new()
+		fire_mat.shader = SH_FIREBALL
+		fireball.material_override = fire_mat
+		holder.add_child(fireball)
+
+		var ring := MeshInstance3D.new()
+		ring.mesh = _plane_mesh
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var ring_mat := ShaderMaterial.new()
+		ring_mat.shader = SH_SHOCKWAVE
+		ring.material_override = ring_mat
+		ring.position = Vector3(0.0, 0.25, 0.0)
+		holder.add_child(ring)
+
+		var light := OmniLight3D.new()
+		light.light_color = Color(1.0, 0.58, 0.20)
+		light.light_energy = 0.0
+		light.position = Vector3(0.0, 1.2, 0.0)
+		holder.add_child(light)
+		add_child(holder)
+		_explosion_pool.append({
+			"node": holder, "fireball": fireball, "fire_mat": fire_mat,
+			"ring": ring, "ring_mat": ring_mat, "light": light,
+			"active": false, "t": 0.0, "dur": 1.15, "ring_dur": 0.52,
+		})
+
+	for i in range(POOL_DECALS):
+		var decal := MeshInstance3D.new()
+		decal.name = "BlastCrackDecal" if i == 0 else "BlastCrackDecal_%d" % i
+		decal.mesh = _plane_mesh
+		decal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		decal.visible = false
+		var d_mat := ShaderMaterial.new()
+		d_mat.shader = SH_CRACK
+		decal.material_override = d_mat
+		add_child(decal)
+		_decal_pool.append({
+			"node": decal, "mat": d_mat, "active": false, "t": 0.0, "dur": 5.5,
+		})
 
 static func get_debris_prewarm_item() -> Dictionary:
 	_ensure_meshes()
@@ -125,65 +266,65 @@ func _basis_from_x_dir(dir: Vector3, up_hint: Vector3) -> Basis:
 	var y_ax: Vector3 = z_ax.cross(x_ax).normalized()
 	return Basis(x_ax, y_ax, z_ax)
 
+func _acquire_pool_slot(pool: Array[Dictionary], active_list: Array[Dictionary]) -> Dictionary:
+	for slot in pool:
+		if not bool(slot["active"]):
+			slot["active"] = true
+			active_list.append(slot)
+			return slot
+	var recycled: Dictionary = active_list.pop_front()
+	active_list.append(recycled)
+	return recycled
+
 func spawn_muzzle_flash(world_pos: Vector3, forward_dir: Vector3, color: Color = Color(1.0, 0.82, 0.35), scale_mult: float = 1.0) -> void:
-	_ensure_meshes()
-	var holder := Node3D.new()
-	holder.name = "MuzzleFlash"
-	add_child(holder)
+	_init_fx_pools()
+	var slot: Dictionary = _acquire_pool_slot(_flash_pool, _flashes)
+	var holder: Node3D = slot["node"]
 	var up_ref: Vector3 = _planet_up(world_pos)
 	holder.global_transform = Transform3D(_basis_from_x_dir(forward_dir, up_ref), world_pos)
+	holder.visible = true
 
-	var mat := ShaderMaterial.new()
-	mat.shader = SH_MUZZLE
+	var mat: ShaderMaterial = slot["mat"]
 	mat.set_shader_parameter("progress", 0.05)
 	mat.set_shader_parameter("seed", randf_range(0.0, 999.0))
 	mat.set_shader_parameter("spike_count", randi_range(9, 13))
+	mat.set_shader_parameter("forward_bias", 0.85)
 	mat.set_shader_parameter("color_outer", Color(color.r, color.g * 0.68, color.b * 0.3, 1.0))
 	mat.set_shader_parameter("color_core", Color(1.0, 0.97, 0.82, 1.0))
 	mat.set_shader_parameter("energy", 2.8)
 
 	var flash_len: float = 0.54 * scale_mult
 	var flash_width: float = 0.44 * scale_mult
-	for rot_deg_x in [0.0, 90.0]:
-		var quad := MeshInstance3D.new()
-		quad.mesh = _quad_mesh
-		quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		quad.material_override = mat
-		quad.position = Vector3(flash_len * 0.22, 0.0, 0.0)
-		quad.rotation_degrees = Vector3(rot_deg_x, 0.0, 0.0)
-		quad.scale = Vector3(flash_len, flash_width, 1.0)
-		holder.add_child(quad)
+	var q0: MeshInstance3D = slot["q0"]
+	var q1: MeshInstance3D = slot["q1"]
+	q0.position = Vector3(flash_len * 0.22, 0.0, 0.0)
+	q0.scale = Vector3(flash_len, flash_width, 1.0)
+	q1.visible = true
+	q1.position = Vector3(flash_len * 0.22, 0.0, 0.0)
+	q1.scale = Vector3(flash_len, flash_width, 1.0)
 
-	var light := OmniLight3D.new()
+	var light: OmniLight3D = slot["light"]
+	light.visible = true
 	light.light_color = Color(1.0, 0.78, 0.42)
 	light.light_energy = 2.8 * scale_mult
 	light.omni_range = 4.6 * scale_mult
-	holder.add_child(light)
 
-	_flashes.append({
-		"node": holder,
-		"mat": mat,
-		"light": light,
-		"base_energy": 2.8 * scale_mult,
-		"t": 0.0,
-		"dur": 0.095,
-	})
+	slot["base_energy"] = 2.8 * scale_mult
+	slot["t"] = 0.0
+	slot["dur"] = 0.095
 
 func spawn_tracer(start_pos: Vector3, end_pos: Vector3, color: Color = Color(1.0, 0.85, 0.35), radius: float = 0.022, duration: float = 0.085) -> void:
-	_ensure_meshes()
+	_init_fx_pools()
 	var delta_vec: Vector3 = end_pos - start_pos
 	var dist: float = delta_vec.length()
 	if dist < 0.08:
 		return
 
-	var mesh_inst := MeshInstance3D.new()
-	mesh_inst.name = "BulletTracer"
-	mesh_inst.mesh = _quad_mesh
-	mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
+	var slot: Dictionary = _acquire_pool_slot(_tracer_pool, _tracers)
+	var mesh_inst: MeshInstance3D = slot["node"]
+	var mat: ShaderMaterial = slot["mat"]
 	var width: float = clampf(radius * 5.6, 0.11, 0.36)
-	var mat := ShaderMaterial.new()
-	mat.shader = SH_TRACER
+
 	mat.set_shader_parameter("appear", 1.0)
 	mat.set_shader_parameter("vanish", 0.0)
 	mat.set_shader_parameter("end_fade", 0.06)
@@ -197,19 +338,14 @@ func spawn_tracer(start_pos: Vector3, end_pos: Vector3, color: Color = Color(1.0
 	mat.set_shader_parameter("glow_energy", 2.2)
 	mat.set_shader_parameter("intensity", 1.15)
 	mat.set_shader_parameter("seed", randf_range(0.0, 99.0))
-	mesh_inst.material_override = mat
 
-	add_child(mesh_inst)
 	var dir: Vector3 = delta_vec / dist
 	mesh_inst.global_transform = Transform3D(_basis_from_x_dir(dir, _planet_up(start_pos)), (start_pos + end_pos) * 0.5)
 	mesh_inst.scale = Vector3(dist, width, 1.0)
+	mesh_inst.visible = true
 
-	_tracers.append({
-		"node": mesh_inst,
-		"mat": mat,
-		"t": 0.0,
-		"dur": maxf(duration, 0.065),
-	})
+	slot["t"] = 0.0
+	slot["dur"] = maxf(duration, 0.065)
 
 func spawn_smoke_puff(
 	world_pos: Vector3,
@@ -223,14 +359,11 @@ func spawn_smoke_puff(
 	ember_glow: float = 0.0,
 	density: float = 1.0
 ) -> void:
-	_ensure_meshes()
-	var puff := MeshInstance3D.new()
-	puff.name = "SmokePuff"
-	puff.mesh = _quad_mesh
-	puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_init_fx_pools()
+	var slot: Dictionary = _acquire_pool_slot(_smoke_pool, _smoke_puffs)
+	var puff: MeshInstance3D = slot["node"]
+	var mat: ShaderMaterial = slot["mat"]
 
-	var mat := ShaderMaterial.new()
-	mat.shader = SH_SMOKE
 	mat.set_shader_parameter("progress", 0.02)
 	mat.set_shader_parameter("seed", randf_range(0.0, 99.0))
 	mat.set_shader_parameter("swirl_speed", randf_range(0.45, 0.95))
@@ -239,24 +372,19 @@ func spawn_smoke_puff(
 	mat.set_shader_parameter("ember_color", ember_col)
 	mat.set_shader_parameter("ember_glow", ember_glow)
 	mat.set_shader_parameter("density", density)
-	puff.material_override = mat
 
-	add_child(puff)
 	puff.global_position = world_pos
 	puff.scale = Vector3.ONE * start_size
+	puff.visible = true
 
-	_smoke_puffs.append({
-		"node": puff,
-		"mat": mat,
-		"vel": velocity,
-		"s0": start_size,
-		"s1": end_size,
-		"t": 0.0,
-		"dur": maxf(duration, 0.15),
-	})
+	slot["vel"] = velocity
+	slot["s0"] = start_size
+	slot["s1"] = end_size
+	slot["t"] = 0.0
+	slot["dur"] = maxf(duration, 0.15)
 
 func spawn_impact_burst(world_pos: Vector3, color: Color = Color(1.0, 0.45, 0.2), radius: float = 0.26) -> void:
-	_ensure_meshes()
+	_init_fx_pools()
 	var up_dir: Vector3 = _planet_up(world_pos)
 	var is_blood: bool = color.r > 0.72 and color.g < 0.35 and color.b < 0.30
 
@@ -287,14 +415,12 @@ func spawn_impact_burst(world_pos: Vector3, color: Color = Color(1.0, 0.45, 0.2)
 			0.95
 		)
 
-	# Quick radial impact spark flash
-	var holder := Node3D.new()
-	holder.name = "ImpactSpark"
-	add_child(holder)
+	var slot: Dictionary = _acquire_pool_slot(_flash_pool, _flashes)
+	var holder: Node3D = slot["node"]
 	holder.global_transform = Transform3D(_basis_from_x_dir(up_dir, Vector3.RIGHT), world_pos)
+	holder.visible = true
 
-	var mat := ShaderMaterial.new()
-	mat.shader = SH_MUZZLE
+	var mat: ShaderMaterial = slot["mat"]
 	mat.set_shader_parameter("progress", 0.08)
 	mat.set_shader_parameter("seed", randf_range(0.0, 999.0))
 	mat.set_shader_parameter("spike_count", 7)
@@ -303,36 +429,27 @@ func spawn_impact_burst(world_pos: Vector3, color: Color = Color(1.0, 0.45, 0.2)
 	mat.set_shader_parameter("color_core", Color(1.0, 0.95, 0.82, 1.0))
 	mat.set_shader_parameter("energy", 2.1 if not is_blood else 1.2)
 
-	var quad := MeshInstance3D.new()
-	quad.mesh = _quad_mesh
-	quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	quad.material_override = mat
-	quad.scale = Vector3.ONE * (radius * 2.2)
-	holder.add_child(quad)
+	var q0: MeshInstance3D = slot["q0"]
+	var q1: MeshInstance3D = slot["q1"]
+	q0.position = Vector3.ZERO
+	q0.scale = Vector3.ONE * (radius * 2.2)
+	q1.visible = false
+	var light: OmniLight3D = slot["light"]
+	light.visible = false
 
-	_flashes.append({
-		"node": holder,
-		"mat": mat,
-		"light": null,
-		"base_energy": 0.0,
-		"t": 0.0,
-		"dur": 0.09,
-	})
+	slot["base_energy"] = 0.0
+	slot["t"] = 0.0
+	slot["dur"] = 0.09
 
 func spawn_explosion(world_pos: Vector3, blast_radius: float = 8.5) -> void:
-	_ensure_meshes()
+	_init_fx_pools()
 	var up_dir: Vector3 = _planet_up(world_pos)
-	var holder := Node3D.new()
-	holder.name = "ExplosionVFX"
-	add_child(holder)
+	var slot: Dictionary = _acquire_pool_slot(_explosion_pool, _explosions)
+	var holder: Node3D = slot["node"]
 	holder.global_transform = Transform3D(_basis_from_up(up_dir), world_pos)
+	holder.visible = true
 
-	# 1. Vertex-displaced 3D FBM Fireball sphere (do not scale node; shader grows via size/progress)
-	var fireball := MeshInstance3D.new()
-	fireball.mesh = _fireball_sphere_mesh
-	fireball.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var fire_mat := ShaderMaterial.new()
-	fire_mat.shader = SH_FIREBALL
+	var fire_mat: ShaderMaterial = slot["fire_mat"]
 	fire_mat.set_shader_parameter("progress", 0.02)
 	fire_mat.set_shader_parameter("size", clampf(blast_radius * 0.54, 1.2, 18.0))
 	fire_mat.set_shader_parameter("lumpiness", 0.36)
@@ -340,44 +457,25 @@ func spawn_explosion(world_pos: Vector3, blast_radius: float = 8.5) -> void:
 	fire_mat.set_shader_parameter("churn", 1.2)
 	fire_mat.set_shader_parameter("seed", randf_range(0.0, 99.0))
 	fire_mat.set_shader_parameter("emission", 1.65)
-	fireball.material_override = fire_mat
-	holder.add_child(fireball)
 
-	# 2. Ground-tangent radial shockwave pressure ring
-	var ring := MeshInstance3D.new()
-	ring.mesh = _plane_mesh
-	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var ring_mat := ShaderMaterial.new()
-	ring_mat.shader = SH_SHOCKWAVE
+	var ring: MeshInstance3D = slot["ring"]
+	ring.visible = true
+	ring.position = Vector3(0.0, 0.25, 0.0)
+	ring.scale = Vector3(blast_radius * 1.15, 1.0, blast_radius * 1.15)
+	var ring_mat: ShaderMaterial = slot["ring_mat"]
 	ring_mat.set_shader_parameter("progress", 0.0)
 	ring_mat.set_shader_parameter("ring_width", 0.085)
 	ring_mat.set_shader_parameter("seed", randf_range(0.0, 99.0))
 	ring_mat.set_shader_parameter("energy", 2.2)
-	ring.material_override = ring_mat
-	ring.position = Vector3(0.0, 0.25, 0.0)
-	ring.scale = Vector3(blast_radius * 1.15, 1.0, blast_radius * 1.15)
-	holder.add_child(ring)
 
-	# 3. Dynamic explosion light
-	var light := OmniLight3D.new()
-	light.light_color = Color(1.0, 0.58, 0.20)
+	var light: OmniLight3D = slot["light"]
 	light.light_energy = 8.5
 	light.omni_range = blast_radius * 2.6
-	light.position = Vector3(0.0, 1.2, 0.0)
-	holder.add_child(light)
 
-	_explosions.append({
-		"node": holder,
-		"fire_mat": fire_mat,
-		"ring": ring,
-		"ring_mat": ring_mat,
-		"light": light,
-		"t": 0.0,
-		"dur": 1.15,
-		"ring_dur": 0.52,
-	})
+	slot["t"] = 0.0
+	slot["dur"] = 1.15
+	slot["ring_dur"] = 0.52
 
-	# 4. Billowing secondary smoke & ember clouds rising from the blast
 	var tang_x: Vector3 = holder.global_transform.basis.x
 	var tang_z: Vector3 = holder.global_transform.basis.z
 	for k in range(5):
@@ -398,7 +496,6 @@ func spawn_explosion(world_pos: Vector3, blast_radius: float = 8.5) -> void:
 			1.10
 		)
 
-	# 5. Ground crack & ember scorch decal snapped to surface below blast
 	_spawn_blast_decal(world_pos, up_dir, blast_radius)
 
 func _spawn_blast_decal(world_pos: Vector3, up_dir: Vector3, blast_radius: float) -> void:
@@ -427,32 +524,23 @@ func _spawn_blast_decal(world_pos: Vector3, up_dir: Vector3, blast_radius: float
 	if not got_hit:
 		return
 
-	var decal := MeshInstance3D.new()
-	decal.name = "BlastCrackDecal"
-	decal.mesh = _plane_mesh
-	decal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-	var mat := ShaderMaterial.new()
-	mat.shader = SH_CRACK
+	_init_fx_pools()
+	var slot: Dictionary = _acquire_pool_slot(_decal_pool, _decals)
+	var decal: MeshInstance3D = slot["node"]
+	var mat: ShaderMaterial = slot["mat"]
 	mat.set_shader_parameter("spread", 0.05)
 	mat.set_shader_parameter("scale", 3.6)
 	mat.set_shader_parameter("width", 0.14)
 	mat.set_shader_parameter("glow_energy", 2.0)
 	mat.set_shader_parameter("fade_out", 1.0)
 	mat.set_shader_parameter("seed", randf_range(0.0, 99.0))
-	decal.material_override = mat
 
-	add_child(decal)
 	var b: Basis = _basis_from_up(hit_norm).rotated(hit_norm, randf_range(0.0, TAU))
 	decal.global_transform = Transform3D(b, hit_pos + hit_norm * 0.03)
 	decal.scale = Vector3(blast_radius * 0.70, 1.0, blast_radius * 0.70)
-
-	_decals.append({
-		"node": decal,
-		"mat": mat,
-		"t": 0.0,
-		"dur": 5.5,
-	})
+	decal.visible = true
+	slot["t"] = 0.0
+	slot["dur"] = 5.5
 
 func spawn_rocket(
 	start_pos: Vector3,
@@ -478,7 +566,6 @@ func spawn_rocket(
 		up_ref = Vector3.RIGHT if absf(d.x) < 0.9 else Vector3.FORWARD
 	rocket.global_transform.basis = Basis.looking_at(d, up_ref)
 
-	# Olive RPG-7 booster shaft + tapered PG-7V warhead nose cone pointing along -Z flight direction
 	var body := MeshInstance3D.new()
 	body.mesh = _cyl_mesh
 	var body_mat := StandardMaterial3D.new()
@@ -497,7 +584,6 @@ func spawn_rocket(
 	warhead.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
 	rocket.add_child(warhead)
 
-	# Hot nozzle throat glow bead
 	var throat := MeshInstance3D.new()
 	throat.mesh = _sphere_mesh
 	var throat_mat := StandardMaterial3D.new()
@@ -511,7 +597,6 @@ func spawn_rocket(
 	throat.position = Vector3(0.0, 0.0, 0.20)
 	rocket.add_child(throat)
 
-	# Procedural rocket exhaust thruster plume shader along rocket tail (+Z)
 	var plume := MeshInstance3D.new()
 	plume.mesh = _plume_quad_mesh
 	plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -530,7 +615,6 @@ func spawn_rocket(
 	r_light.omni_range = 7.5
 	rocket.add_child(r_light)
 
-	# Spatial continuous rocket motor hiss synced cleanly to rocket node lifecycle
 	if audio_mgr and audio_mgr.has_method("get_rpg_flight_stream"):
 		var flight_stream: AudioStream = audio_mgr.get_rpg_flight_stream()
 		if flight_stream:
@@ -567,12 +651,21 @@ func get_active_rocket_count() -> int:
 	return _rockets.size()
 
 func clear_transient_fx() -> void:
-	for list in [_tracers, _flashes, _explosions, _smoke_puffs, _decals, _rockets, _debris]:
+	for s_list in [_tracers, _flashes, _smoke_puffs, _explosions, _decals]:
+		for slot in s_list:
+			slot["active"] = false
+			var n: Node = slot.get("node")
+			if is_instance_valid(n):
+				n.visible = false
+		s_list.clear()
+	for list in [_rockets]:
 		for item in list:
 			var n: Node = item.get("node")
 			if is_instance_valid(n):
 				n.queue_free()
 		list.clear()
+	if destruction_fx_pool_ref and is_instance_valid(destruction_fx_pool_ref):
+		destruction_fx_pool_ref.clear_all()
 
 func _physics_process(delta: float) -> void:
 	_step_rockets(delta)
@@ -583,7 +676,6 @@ func _process(delta: float) -> void:
 	_step_explosions(delta)
 	_step_smoke_puffs(delta)
 	_step_decals(delta)
-	_step_debris(delta)
 
 func spawn_debris_burst(
 	world_pos: Vector3,
@@ -591,74 +683,21 @@ func spawn_debris_burst(
 	count: int = 10,
 	base_color: Color = Color(0.28, 0.23, 0.19),
 	max_speed: float = 14.0,
-	size_range: Vector2 = Vector2(0.14, 0.34)
+	size_range: Vector2 = Vector2(0.14, 0.34),
+	material_kind: String = ""
 ) -> void:
-	_ensure_meshes()
-	var n_up: Vector3 = up_dir.normalized() if up_dir.length_squared() > 0.01 else _planet_up(world_pos)
-	var b_up: Basis = _basis_from_up(n_up)
-	var tx: Vector3 = b_up.x
-	var tz: Vector3 = b_up.z
-
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = base_color
-	mat.roughness = 0.92
-	mat.metallic = 0.0
-
-	for _i in range(count):
-		while _debris.size() >= 48:
-			var old_d: Dictionary = _debris.pop_front()
-			var old_n: Node3D = old_d.get("node")
-			if is_instance_valid(old_n):
-				old_n.queue_free()
-
-		var shard := MeshInstance3D.new()
-		shard.mesh = _debris_mesh
-		shard.material_override = mat
-		shard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(shard)
-
-		var ang: float = randf() * TAU
-		var rad_dir: Vector3 = (tx * cos(ang) + tz * sin(ang)).normalized()
-		var sc: float = randf_range(size_range.x, size_range.y)
-		shard.global_position = world_pos + rad_dir * randf_range(0.1, 0.9) + n_up * randf_range(0.15, 0.65)
-		shard.rotation = Vector3(randf() * TAU, randf() * TAU, randf() * TAU)
-		shard.scale = Vector3(sc, sc * randf_range(0.6, 1.3), sc * randf_range(0.7, 1.2))
-
-		var vel: Vector3 = n_up * randf_range(max_speed * 0.45, max_speed) + rad_dir * randf_range(2.5, max_speed * 0.65)
-		_debris.append({
-			"node": shard,
-			"vel": vel,
-			"rot_vel": Vector3(randf_range(-9.0, 9.0), randf_range(-9.0, 9.0), randf_range(-9.0, 9.0)),
-			"base_scale": shard.scale,
-			"t": 0.0,
-			"dur": randf_range(1.05, 1.65),
-		})
-
-func _step_debris(delta: float) -> void:
-	if _debris.is_empty():
-		return
-	for i in range(_debris.size() - 1, -1, -1):
-		var db: Dictionary = _debris[i]
-		db["t"] = float(db["t"]) + delta
-		var frac: float = float(db["t"]) / float(db["dur"])
-		var node: MeshInstance3D = db["node"]
-		if frac >= 1.0 or not is_instance_valid(node):
-			if is_instance_valid(node):
-				node.queue_free()
-			_debris.remove_at(i)
-			continue
-
-		var pos: Vector3 = node.global_position
-		var up_d: Vector3 = _planet_up(pos)
-		var vel: Vector3 = db["vel"]
-		vel -= up_d * (22.0 * delta)
-		pos += vel * delta
-		node.global_position = pos
-		node.rotation += (db["rot_vel"] as Vector3) * delta
-		db["vel"] = vel
-		if frac > 0.65:
-			var shrink: float = clampf(1.0 - (frac - 0.65) / 0.35, 0.01, 1.0)
-			node.scale = (db["base_scale"] as Vector3) * shrink
+	var pool: DestructionFXPoolClass = _ensure_fx_pool()
+	var arch: String = DestructionFXPoolClass.resolve_archetype(material_kind, base_color)
+	pool.spawn_shard_burst(
+		world_pos,
+		up_dir,
+		count,
+		arch,
+		max_speed,
+		Vector2(maxf(0.18, size_range.x * 1.4), maxf(0.32, size_range.y * 1.5)),
+		0.9,
+		base_color
+	)
 
 func _step_rockets(delta: float) -> void:
 	if _rockets.is_empty():
@@ -680,7 +719,6 @@ func _step_rockets(delta: float) -> void:
 		var hit_pos: Vector3 = next_pos
 		var detonated: bool = false
 
-		# 1. Physics raycast against terrain, vehicles, buildings, zombies
 		if space_state:
 			var query := PhysicsRayQueryParameters3D.create(cur_pos, next_pos, 3)
 			query.exclude = rk["exclude"]
@@ -689,7 +727,6 @@ func _step_rockets(delta: float) -> void:
 				hit_pos = hit["position"]
 				detonated = true
 
-		# 2. Direct proximity detonation on any live zombie along flight segment
 		var zm: Node = rk["zombie_mgr"]
 		if not detonated and zm and "zombies" in zm:
 			for z in zm.zombies:
@@ -705,7 +742,6 @@ func _step_rockets(delta: float) -> void:
 					detonated = true
 					break
 
-		# 3. Spherical terrain ground fallback
 		var bm: RefCounted = rk["biome_mgr"]
 		if not detonated and bm and bm.has_method("get_height_3d"):
 			var p_up: Vector3 = next_pos.normalized()
@@ -747,10 +783,12 @@ func _detonate_rocket(rk: Dictionary, impact_pos: Vector3) -> void:
 	var blast_r: float = float(rk["blast_radius"])
 	var p_up: Vector3 = _planet_up(impact_pos)
 
-	# Carve persistent 3D crater & shatter nearby props BEFORE spawning explosion decal so cracks sit inside crater
 	var visual_blast_pos: Vector3 = impact_pos
 	if world_streamer_ref and is_instance_valid(world_streamer_ref):
 		var ws: Node = world_streamer_ref
+		var sm = ws.get("settlement_manager")
+		if sm != null and sm.has_method("apply_explosion_damage"):
+			sm.apply_explosion_damage(impact_pos, blast_r, 420.0)
 		var dm = ws.get("destruction_manager")
 		var bm = ws.get("biome_manager")
 		if dm != null and bm != null and bm.has_method("get_height_3d"):
@@ -772,15 +810,16 @@ func _detonate_rocket(rk: Dictionary, impact_pos: Vector3) -> void:
 				visual_blast_pos = p_up * (pr + bm.get_height_3d(p_up))
 				if ws.has_method("destroy_vegetation_in_radius"):
 					var prop_debris: Array = ws.destroy_vegetation_in_radius(crater_pos, blast_r * 1.10)
-					var spawned_props: int = 0
-					for pd in prop_debris:
-						if spawned_props >= 5:
-							break
-						var kind: String = str(pd.get("kind", "flora"))
-						var col := Color(0.36, 0.24, 0.14) if kind == "wood" else (Color(0.55, 0.82, 0.96) if kind == "ice" else (Color(0.42, 0.44, 0.48) if kind == "rock" else Color(0.24, 0.48, 0.18)))
-						spawn_debris_burst(pd["pos"] + p_up * 0.6, p_up, 3, col, 13.5, Vector2(0.18, 0.42))
-						spawned_props += 1
-				spawn_debris_burst(visual_blast_pos + p_up * 0.3, p_up, 10, Color(0.24, 0.20, 0.17), 15.5, Vector2(0.16, 0.38))
+					if destruction_fx_pool_ref == null:
+						var spawned_props: int = 0
+						for pd in prop_debris:
+							if spawned_props >= 5:
+								break
+							var kind: String = str(pd.get("kind", "flora"))
+							var col := Color(0.36, 0.24, 0.14) if kind == "wood" else (Color(0.55, 0.82, 0.96) if kind == "ice" else (Color(0.42, 0.44, 0.48) if kind == "rock" else Color(0.24, 0.48, 0.18)))
+							spawn_debris_burst(pd["pos"] + p_up * 0.6, p_up, 3, col, 13.5, Vector2(0.18, 0.42), kind)
+							spawned_props += 1
+				spawn_debris_burst(visual_blast_pos + p_up * 0.3, p_up, 8, Color(0.24, 0.20, 0.17), 15.5, Vector2(0.16, 0.38), "stone")
 				if ws.has_signal("terrain_deformed"):
 					ws.terrain_deformed.emit(visual_blast_pos, blast_r)
 
@@ -802,15 +841,16 @@ func _step_flashes(delta: float) -> void:
 		var frac: float = float(fl["t"]) / float(fl["dur"])
 		var node: Node3D = fl["node"]
 		if frac >= 1.0 or not is_instance_valid(node):
+			fl["active"] = false
 			if is_instance_valid(node):
-				node.queue_free()
+				node.visible = false
 			_flashes.remove_at(i)
 			continue
 		var mat: ShaderMaterial = fl["mat"]
 		if mat:
 			mat.set_shader_parameter("progress", clampf(frac, 0.0, 1.0))
 		var light: OmniLight3D = fl["light"]
-		if light and is_instance_valid(light):
+		if light and is_instance_valid(light) and light.visible:
 			light.light_energy = maxf(0.0, (1.0 - frac) * float(fl["base_energy"]))
 
 func _step_tracers(delta: float) -> void:
@@ -820,8 +860,9 @@ func _step_tracers(delta: float) -> void:
 		var frac: float = float(tr["t"]) / float(tr["dur"])
 		var node: Node3D = tr["node"]
 		if frac >= 1.0 or not is_instance_valid(node):
+			tr["active"] = false
 			if is_instance_valid(node):
-				node.queue_free()
+				node.visible = false
 			_tracers.remove_at(i)
 			continue
 		var mat: ShaderMaterial = tr["mat"]
@@ -836,8 +877,12 @@ func _step_explosions(delta: float) -> void:
 		var frac: float = t_sec / float(ex["dur"])
 		var node: Node3D = ex["node"]
 		if frac >= 1.0 or not is_instance_valid(node):
+			ex["active"] = false
 			if is_instance_valid(node):
-				node.queue_free()
+				node.visible = false
+			var light_off: OmniLight3D = ex["light"]
+			if is_instance_valid(light_off):
+				light_off.light_energy = 0.0
 			_explosions.remove_at(i)
 			continue
 
@@ -865,8 +910,9 @@ func _step_smoke_puffs(delta: float) -> void:
 		var frac: float = float(pf["t"]) / float(pf["dur"])
 		var node: MeshInstance3D = pf["node"]
 		if frac >= 1.0 or not is_instance_valid(node):
+			pf["active"] = false
 			if is_instance_valid(node):
-				node.queue_free()
+				node.visible = false
 			_smoke_puffs.remove_at(i)
 			continue
 
@@ -888,8 +934,9 @@ func _step_decals(delta: float) -> void:
 		var dur: float = float(dc["dur"])
 		var node: MeshInstance3D = dc["node"]
 		if t_sec >= dur or not is_instance_valid(node):
+			dc["active"] = false
 			if is_instance_valid(node):
-				node.queue_free()
+				node.visible = false
 			_decals.remove_at(i)
 			continue
 

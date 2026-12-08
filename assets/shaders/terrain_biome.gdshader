@@ -42,6 +42,13 @@ uniform sampler2D deform_tex : filter_linear, repeat_disable;
 uniform vec2 tile_uv_min = vec2(0.0, 0.0);
 uniform vec2 tile_uv_span = vec2(0.015625, 0.015625);
 
+// Per-Chunk Baked Zone / Road / Sidewalk / Plaza / Park Mask
+uniform bool has_zone_mask = false;
+uniform sampler2D zone_mask_tex : filter_linear, repeat_disable;
+uniform sampler2D zone_meta_tex : filter_nearest, repeat_disable;
+uniform vec2 chunk_uv_min = vec2(0.0, 0.0);
+uniform vec2 chunk_uv_span = vec2(0.125, 0.125);
+
 varying vec3 v_world_pos;
 varying vec4 v_biome_weights; // r: jungle, g: mountain, b: glacier, a: foothills
 varying vec2 v_hydro_climate; // x: river_factor, y: moisture
@@ -161,11 +168,151 @@ void fragment() {
 	// Geometric Facet Ambient Occlusion
 	final_albedo *= facet_ao;
 
-	// --- 5. PERSISTENT EXCAVATION STRATA, MAGMA BEDROCK & TIRE TRACK DISPLACEMENT ---
-	float delta_h = v_deform_meta.x;
+	// --- 4B. O(1) BAKED ZONE MASK ROADS, SIDEWALKS, PLAZAS, PARKS & INTER-BIOME HIGHWAYS ---
 	float rough = 0.90;
 	float spec = 0.08;
 	vec3 emissive_out = vec3(0.0);
+	if (has_zone_mask) {
+		vec2 z_uv = clamp((v_face_uv - chunk_uv_min) / max(chunk_uv_span, vec2(0.00001)), vec2(0.0), vec2(1.0));
+		vec2 z_uv_lin = (z_uv * 127.0 + 0.5) / 128.0;
+		vec2 z_uv_meta = (floor(z_uv * 127.0 + 0.5) + 0.5) / 128.0;
+		vec4 zm = texture(zone_mask_tex, z_uv_lin);
+		vec4 zmeta = texture(zone_meta_tex, z_uv_meta);
+
+		const float SDF_ZERO = 127.0 / 255.0;
+		const float SDF_SCALE = 12.0 * 255.0 / 254.0;
+		float road_sd = (SDF_ZERO - zm.r) * SDF_SCALE;
+		float walk_sd = (SDF_ZERO - zm.g) * SDF_SCALE;
+		float park_sd = (SDF_ZERO - zm.b) * SDF_SCALE;
+		float dash_wave = zm.a;
+
+		float road_class = zmeta.r;     // 0.25 alley, 0.50 secondary/village, 0.75 highway, 1.0 arterial/ring
+		float walk_subtype = zmeta.g;   // 0.25 sidewalk, 0.50 park_path, 0.75 plaza, 1.0 crosswalk
+		float road_hw = zmeta.b * 8.0;  // road half-width in meters (0 at intersection interior)
+		float in_city_flag = zmeta.a;   // >0.5 inside settlement urban zone
+
+		if (road_sd < 2.2 || walk_sd < 0.6 || park_sd < 0.6) {
+			float bw_j = v_biome_weights.r;
+			float bw_m = v_biome_weights.g;
+			float bw_g = v_biome_weights.b;
+			float bw_f = v_biome_weights.a;
+
+			// Metric 2D coordinates on sphere surface (undistorted across all 6 cube faces)
+			vec3 tri_n = abs(planet_up);
+			vec2 mp = (tri_n.y >= tri_n.x && tri_n.y >= tri_n.z) ? v_world_pos.xz : ((tri_n.x >= tri_n.z) ? v_world_pos.yz : v_world_pos.xy);
+			float cobble = sin(mp.x * 3.1) * sin(mp.y * 3.1);
+			float tile_g = max(smoothstep(0.90, 0.99, abs(sin(mp.x * 1.4))), smoothstep(0.90, 0.99, abs(sin(mp.y * 1.4))));
+			float plank = smoothstep(0.82, 0.97, abs(sin((mp.x + mp.y) * 2.4)));
+			float grate = step(0.35, abs(sin(mp.x * 5.2) * cos(mp.y * 5.2)));
+
+			// 1. Manicured Park Lawn / Median / Courtyard (B channel)
+			if (park_sd < 0.35) {
+				float pk_m = 1.0 - smoothstep(-0.25, 0.35, park_sd);
+				vec3 lawn_col = vec3(0.14, 0.56, 0.18) * bw_j
+							  + vec3(0.42, 0.58, 0.22) * bw_f
+							  + vec3(0.18, 0.48, 0.22) * bw_m
+							  + vec3(0.58, 0.78, 0.88) * bw_g;
+				vec3 rim_col = vec3(0.28, 0.23, 0.16) * bw_j
+							 + vec3(0.58, 0.36, 0.22) * bw_f
+							 + vec3(0.32, 0.34, 0.38) * bw_m
+							 + vec3(0.26, 0.34, 0.42) * bw_g;
+				vec3 pk_surf = mix(lawn_col * (0.94 + cobble * 0.06), rim_col, smoothstep(-0.55, -0.05, park_sd));
+				final_albedo = mix(final_albedo, pk_surf * facet_ao, pk_m * 0.90);
+			}
+
+			// 2. Sidewalk / Shoulder / Park Walkway / Civic Plaza (G channel & road shoulder)
+			bool is_plaza = (walk_subtype > 0.62 && walk_subtype < 0.88);
+			bool is_park_path = (walk_subtype > 0.38 && walk_subtype <= 0.62);
+			float eff_sw_w = (road_class > 0.60 && road_class < 0.84 && in_city_flag < 0.5) ? 1.15 : ((road_class < 0.34) ? 0.55 : 1.75);
+			float sw_sd_road = road_sd - eff_sw_w;
+			float eff_walk_sd = min(walk_sd, sw_sd_road);
+			if (eff_walk_sd < 0.28 && road_sd > -0.25) {
+				float wk_m = 1.0 - smoothstep(-0.20, 0.25, eff_walk_sd);
+				if (is_plaza && walk_sd < 0.25) {
+					float pl_m = 1.0 - smoothstep(-0.20, 0.25, walk_sd);
+					float ring_pat = smoothstep(0.86, 0.98, abs(sin((mp.x * 0.25 + mp.y * 0.25) * 3.1)));
+					vec3 pl_j = mix(vec3(0.34, 0.35, 0.31), vec3(0.22, 0.28, 0.19), max(tile_g, ring_pat) * 0.55);
+					vec3 pl_f = mix(vec3(0.72, 0.54, 0.36), vec3(0.54, 0.36, 0.22), max(tile_g, ring_pat) * 0.65);
+					vec3 pl_m_c = mix(vec3(0.36, 0.39, 0.44), vec3(0.24, 0.26, 0.30), max(tile_g, ring_pat) * 0.65);
+					vec3 pl_g = mix(vec3(0.36, 0.44, 0.52), vec3(0.20, 0.62, 0.80), ring_pat * 0.45 + tile_g * 0.25);
+					vec3 pl_col = pl_j * bw_j + pl_f * bw_f + pl_m_c * bw_m + pl_g * bw_g;
+					final_albedo = mix(final_albedo, pl_col * facet_ao, pl_m * 0.96);
+					rough = mix(rough, mix(0.82, 0.55, bw_g), pl_m);
+					spec = mix(spec, mix(0.12, 0.28, bw_g), pl_m);
+				} else if (is_park_path && walk_sd < 0.22) {
+					float pp_m = 1.0 - smoothstep(-0.18, 0.20, walk_sd);
+					vec3 pp_col = (vec3(0.52, 0.46, 0.37) * bw_j
+								 + vec3(0.68, 0.48, 0.30) * bw_f
+								 + vec3(0.38, 0.39, 0.42) * bw_m
+								 + vec3(0.32, 0.38, 0.45) * bw_g) * (0.94 + cobble * 0.06);
+					final_albedo = mix(final_albedo, pp_col * facet_ao, pp_m * 0.94);
+					rough = mix(rough, 0.84, pp_m);
+				} else {
+					vec3 sw_j = mix(vec3(0.38, 0.27, 0.17), vec3(0.26, 0.18, 0.11), plank);
+					vec3 sw_f = mix(vec3(0.76, 0.60, 0.42), vec3(0.60, 0.45, 0.30), tile_g);
+					vec3 sw_m = mix(vec3(0.42, 0.44, 0.48), vec3(0.28, 0.24, 0.20), plank);
+					vec3 sw_g = mix(vec3(0.44, 0.50, 0.58), vec3(0.28, 0.34, 0.42), tile_g);
+					vec3 sw_col = sw_j * bw_j + sw_f * bw_f + sw_m * bw_m + sw_g * bw_g;
+					float sw_alpha = (in_city_flag < 0.5 && road_class > 0.60 && road_class < 0.84) ? 0.68 : 0.92;
+					final_albedo = mix(final_albedo, sw_col * facet_ao, wk_m * sw_alpha);
+					rough = mix(rough, 0.86, wk_m);
+				}
+			}
+
+			// 3. Roads, Arterials, Alleys & Inter-Biome Highways (R channel)
+			if (road_sd < 0.25) {
+				float rd_m = 1.0 - smoothstep(-0.22, 0.25, road_sd);
+				float curb = smoothstep(-0.42, -0.04, road_sd);
+				bool is_alley = (road_class > 0.12 && road_class < 0.35);
+				bool is_major = (road_class >= 0.62);
+				bool has_center = is_major && (road_hw > 0.4);
+				float center_dist = abs(road_sd + road_hw);
+				float center_dash = has_center ? ((1.0 - smoothstep(0.08, 0.17, center_dist)) * smoothstep(0.42, 0.58, dash_wave)) : 0.0;
+				float edge_stripe = (is_major && road_hw > 0.4) ? (1.0 - smoothstep(0.04, 0.11, abs(road_sd + 0.48))) : 0.0;
+				float crosswalk_bars = (walk_subtype > 0.88 && road_sd < -0.35) ? smoothstep(0.25, 0.55, abs(sin(road_sd * 2.9))) : 0.0;
+
+				// Jungle: moss-edged cobble
+				vec3 base_j = mix(vec3(0.24, 0.23, 0.21), vec3(0.30, 0.28, 0.25), clamp(cobble * 0.5 + 0.5, 0.0, 1.0));
+				if (is_alley) base_j *= 0.88;
+				vec3 rd_j = mix(base_j, vec3(0.19, 0.31, 0.16), curb * 0.55);
+				rd_j = mix(rd_j, vec3(0.62, 0.58, 0.45), max(center_dash * 0.58, edge_stripe * 0.35));
+
+				// Foothills: packed sandstone & wagon/tire tracks
+				float rut_dist = abs(abs(road_sd + max(road_hw, 3.2)) - 1.35);
+				float ruts = smoothstep(0.55, 0.0, rut_dist);
+				vec3 base_f = mix(vec3(0.54, 0.35, 0.22), vec3(0.43, 0.27, 0.16), ruts * 0.65 + clamp(cobble * 0.2, -0.2, 0.2));
+				vec3 rd_f = mix(base_f, vec3(0.68, 0.48, 0.30), curb * 0.55);
+				rd_f = mix(rd_f, vec3(0.86, 0.72, 0.48), max(center_dash * 0.52, edge_stripe * 0.30));
+
+				// Mountain: wet dark alpine slate stone + snow-dusted curb
+				vec3 base_m = mix(vec3(0.20, 0.22, 0.25), vec3(0.28, 0.30, 0.34), clamp(cobble * 0.45 + 0.5, 0.0, 1.0));
+				vec3 rd_m_col = mix(base_m, vec3(0.66, 0.72, 0.78), curb * 0.48);
+				rd_m_col = mix(rd_m_col, vec3(0.78, 0.72, 0.44), max(center_dash * 0.65, edge_stripe * 0.38));
+
+				// Glacier: heated steel-grate & glowing cyan thermal strips
+				vec3 base_g = mix(vec3(0.16, 0.19, 0.24), vec3(0.24, 0.29, 0.35), grate * 0.55);
+				float heat_strip = smoothstep(-0.36, -0.14, road_sd) * (1.0 - smoothstep(-0.14, 0.02, road_sd));
+				vec3 rd_g = mix(base_g, vec3(0.28, 0.75, 0.92), heat_strip * 0.75);
+				rd_g = mix(rd_g, vec3(0.88, 0.68, 0.28), max(center_dash * 0.70, edge_stripe * 0.40));
+
+				vec3 rd_col = rd_j * bw_j + rd_f * bw_f + rd_m_col * bw_m + rd_g * bw_g;
+				if (crosswalk_bars > 0.05) {
+					vec3 cw_col = mix(vec3(0.84, 0.83, 0.78), vec3(0.55, 0.88, 0.98), bw_g * 0.45);
+					rd_col = mix(rd_col, cw_col, crosswalk_bars * 0.68);
+				}
+
+				final_albedo = mix(final_albedo, rd_col * facet_ao, rd_m * 0.96);
+				emissive_out += vec3(0.18, 0.68, 0.92) * heat_strip * 0.45 * rd_m * bw_g;
+				float target_rough = 0.86 * bw_j + 0.88 * bw_f + 0.64 * bw_m + 0.58 * bw_g;
+				float target_spec = 0.12 * bw_j + 0.10 * bw_f + 0.22 * bw_m + 0.26 * bw_g;
+				rough = mix(rough, target_rough, rd_m);
+				spec = mix(spec, target_spec, rd_m);
+			}
+		}
+	}
+
+	// --- 5. PERSISTENT EXCAVATION STRATA, MAGMA BEDROCK & TIRE TRACK DISPLACEMENT ---
+	float delta_h = v_deform_meta.x;
 
 	// Subsurface geological strata exposed in craters
 	if (delta_h < -0.06) {

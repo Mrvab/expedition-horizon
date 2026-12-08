@@ -8,6 +8,7 @@ extends Node3D
 ## with power-of-2 boundary edge stitching and persistent destruction deformation overlays.
 
 const BiomeManagerClass = preload("res://scripts/world/biome_manager.gd")
+const SettlementLayoutClass = preload("res://scripts/world/settlement_layout.gd")
 const VegetationSpawnerClass = preload("res://scripts/world/vegetation_spawner.gd")
 const PlanetDestructionClass = preload("res://scripts/world/planet_destruction_manager.gd")
 
@@ -73,11 +74,31 @@ var lod_mode: LODMode = LODMode.MACRO_COARSE
 var subtiles: Dictionary = {} # Vector2i(sx, sy) -> SubTileData
 var subtiles_visible: bool = false
 var has_water_surface: bool = false
+var has_zone_mask: bool = false
+var zone_mask_tex: ImageTexture = null
+var zone_meta_tex: ImageTexture = null
+var chunk_uv_min: Vector2 = Vector2.ZERO
+var chunk_uv_span: Vector2 = Vector2(0.125, 0.125)
+var chunk_zone_mat: ShaderMaterial = null
+
+const ZONE_MASK_RES: int = 128
 
 static var terrain_shader_mat: ShaderMaterial
 static var water_shader_mat: ShaderMaterial
+static var _fallback_zero_tex: ImageTexture
 static var _active_deform_mats: Array[ShaderMaterial] = []
+static var _active_zone_mats: Array[ShaderMaterial] = []
 static var _current_wetness: float = 0.0
+
+static func set_settlement_shader_data(_clusters: Array[Dictionary]) -> void:
+	pass
+
+static func _get_fallback_zone_tex() -> ImageTexture:
+	if _fallback_zero_tex == null:
+		var img := Image.create(1, 1, false, Image.FORMAT_RGBA8)
+		img.set_pixel(0, 0, Color(0.0, 0.0, 0.0, 0.0))
+		_fallback_zero_tex = ImageTexture.create_from_image(img)
+	return _fallback_zero_tex
 
 static func _get_material() -> ShaderMaterial:
 	if not terrain_shader_mat:
@@ -86,10 +107,32 @@ static func _get_material() -> ShaderMaterial:
 		terrain_shader_mat.set_shader_parameter("planet_radius", BiomeManagerClass.PLANET_RADIUS)
 		terrain_shader_mat.set_shader_parameter("water_level", BiomeManagerClass.WATER_LEVEL)
 		terrain_shader_mat.set_shader_parameter("has_deform_tex", false)
+		terrain_shader_mat.set_shader_parameter("has_zone_mask", false)
+		terrain_shader_mat.set_shader_parameter("zone_mask_tex", _get_fallback_zone_tex())
+		terrain_shader_mat.set_shader_parameter("zone_meta_tex", _get_fallback_zone_tex())
 		terrain_shader_mat.set_shader_parameter("wetness_factor", _current_wetness)
 	return terrain_shader_mat
 
-static func _create_subtile_deform_material(u_min: float, v_min: float, uv_span: float, tex: Texture2D) -> ShaderMaterial:
+func _get_chunk_material() -> ShaderMaterial:
+	if has_zone_mask and chunk_zone_mat != null:
+		return chunk_zone_mat
+	return _get_material()
+
+func _apply_zone_params_to_mat(mat: ShaderMaterial) -> void:
+	if not mat:
+		return
+	if has_zone_mask and zone_mask_tex != null and zone_meta_tex != null:
+		mat.set_shader_parameter("has_zone_mask", true)
+		mat.set_shader_parameter("zone_mask_tex", zone_mask_tex)
+		mat.set_shader_parameter("zone_meta_tex", zone_meta_tex)
+		mat.set_shader_parameter("chunk_uv_min", chunk_uv_min)
+		mat.set_shader_parameter("chunk_uv_span", chunk_uv_span)
+	else:
+		mat.set_shader_parameter("has_zone_mask", false)
+		mat.set_shader_parameter("zone_mask_tex", _get_fallback_zone_tex())
+		mat.set_shader_parameter("zone_meta_tex", _get_fallback_zone_tex())
+
+func _create_subtile_deform_material(u_min: float, v_min: float, uv_span: float, tex: Texture2D) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = _get_material().shader
 	mat.set_shader_parameter("planet_radius", BiomeManagerClass.PLANET_RADIUS)
@@ -99,6 +142,7 @@ static func _create_subtile_deform_material(u_min: float, v_min: float, uv_span:
 	mat.set_shader_parameter("deform_tex", tex)
 	mat.set_shader_parameter("tile_uv_min", Vector2(u_min, v_min))
 	mat.set_shader_parameter("tile_uv_span", Vector2(uv_span, uv_span))
+	_apply_zone_params_to_mat(mat)
 	_active_deform_mats.append(mat)
 	return mat
 
@@ -107,12 +151,13 @@ static func set_wetness_factor(wet: float) -> void:
 	var base_mat := _get_material()
 	if base_mat:
 		base_mat.set_shader_parameter("wetness_factor", wet)
-	for i in range(_active_deform_mats.size() - 1, -1, -1):
-		var m: ShaderMaterial = _active_deform_mats[i]
-		if is_instance_valid(m):
-			m.set_shader_parameter("wetness_factor", wet)
-		else:
-			_active_deform_mats.remove_at(i)
+	for arr in [_active_deform_mats, _active_zone_mats]:
+		for i in range(arr.size() - 1, -1, -1):
+			var m: ShaderMaterial = arr[i]
+			if is_instance_valid(m):
+				m.set_shader_parameter("wetness_factor", wet)
+			else:
+				arr.remove_at(i)
 
 static func _get_water_material() -> ShaderMaterial:
 	if not water_shader_mat:
@@ -390,6 +435,10 @@ static func build_chunk_data(
 				"is_near_player": false
 			}
 
+	var zone_data: Dictionary = {}
+	if build_landmarks:
+		zone_data = _build_chunk_zone_mask_data(f_idx, cx, cy, c_per_face, u_min, u_max, v_min, v_max, center_dir, biome_mgr)
+
 	return {
 		"face": f_idx,
 		"cx": cx,
@@ -406,7 +455,231 @@ static func build_chunk_data(
 		"has_water": has_water,
 		"water_data": water_data,
 		"veg_data": veg_data,
+		"zone_data": zone_data,
 		"is_near_player": is_near_player
+	}
+
+static func _project_dir_onto_face_uv(dir: Vector3, f_idx: int) -> Vector2:
+	var eps: float = 0.08
+	match f_idx:
+		0:
+			if dir.z > eps: return Vector2(dir.x / dir.z, dir.y / dir.z)
+		1:
+			if -dir.z > eps: return Vector2(dir.x / dir.z, -dir.y / dir.z)
+		2:
+			if dir.x > eps: return Vector2(-dir.z / dir.x, dir.y / dir.x)
+		3:
+			if -dir.x > eps: return Vector2(-dir.z / dir.x, -dir.y / dir.x)
+		4:
+			if dir.y > eps: return Vector2(dir.x / dir.y, -dir.z / dir.y)
+		5:
+			if -dir.y > eps: return Vector2(-dir.x / dir.y, -dir.z / dir.y)
+	return Vector2(999.0, 999.0)
+
+static func _encode_sdf_byte(sd_m: float) -> int:
+	return clampi(int(round((0.5 - sd_m / 12.0) * 254.0)), 0, 254)
+
+static func _build_chunk_zone_mask_data(
+	f_idx: int,
+	cx: int,
+	cy: int,
+	c_per_face: int,
+	u_min: float,
+	u_max: float,
+	v_min: float,
+	v_max: float,
+	center_dir: Vector3,
+	biome_mgr: BiomeManagerClass
+) -> Dictionary:
+	var planet_r: float = BiomeManagerClass.PLANET_RADIUS
+	var max_corner_m: float = 0.0
+	for cu in [u_min, u_max]:
+		for cv in [v_min, v_max]:
+			var cd: Vector3 = get_cube_point(f_idx, cu, cv).normalized()
+			max_corner_m = maxf(max_corner_m, center_dir.angle_to(cd) * planet_r)
+
+	var hit_settlements: Array[Dictionary] = []
+	for s in biome_mgr.settlement_clusters:
+		var s_dir: Vector3 = s["dir"]
+		var s_r_m: float = float(s.get("clear_radius_m", 66.0)) + 16.0
+		if center_dir.angle_to(s_dir) * planet_r <= max_corner_m + s_r_m:
+			hit_settlements.append(s)
+
+	var hit_road_segs: Array = []
+	var rn = biome_mgr.get("road_network") if ("road_network" in biome_mgr) else null
+	if rn != null and rn.has_method("get_segments_for_chunk"):
+		hit_road_segs = rn.get_segments_for_chunk(f_idx, cx, cy, c_per_face)
+
+	if hit_settlements.is_empty() and hit_road_segs.is_empty():
+		return {"has_zone_mask": false, "uv_min": Vector2(u_min, v_min), "uv_span": Vector2(u_max - u_min, v_max - v_min)}
+
+	var res: int = ZONE_MASK_RES
+	var total: int = res * res
+	var u_span: float = u_max - u_min
+	var v_span: float = v_max - v_min
+	var inv_res_m1: float = 1.0 / float(res - 1)
+
+	var road_sdfs := PackedFloat32Array()
+	road_sdfs.resize(total)
+	road_sdfs.fill(6.0)
+	var walk_sdfs := PackedFloat32Array()
+	walk_sdfs.resize(total)
+	walk_sdfs.fill(6.0)
+	var park_sdfs := PackedFloat32Array()
+	park_sdfs.resize(total)
+	park_sdfs.fill(6.0)
+	var dash_vals := PackedFloat32Array()
+	dash_vals.resize(total)
+	dash_vals.fill(0.5)
+
+	var meta_bytes := PackedByteArray()
+	meta_bytes.resize(total * 4)
+	meta_bytes.fill(0)
+
+	var dir_cache := PackedVector3Array()
+	dir_cache.resize(total)
+	var dir_valid := PackedByteArray()
+	dir_valid.resize(total)
+	dir_valid.fill(0)
+
+	# 1. Bake intersecting highway segments first (so city entry gates cleanly blend over approaches)
+	for seg_v in hit_road_segs:
+		var seg: Dictionary = seg_v
+		var p0: Vector3 = seg["p0_dir"]
+		var p1: Vector3 = seg["p1_dir"]
+		var hw: float = float(seg.get("half_width", 4.2))
+		var r_cls: float = float(seg.get("road_class", 0.75))
+		var s0_m: float = float(seg.get("s0_m", 0.0))
+		var s1_m: float = float(seg.get("s1_m", 0.0))
+		var uv0: Vector2 = _project_dir_onto_face_uv(p0, f_idx)
+		var uv1: Vector2 = _project_dir_onto_face_uv(p1, f_idx)
+		var pad_uv: float = (hw + 9.0) / (planet_r * 0.36)
+		var px_lo: int = 0
+		var px_hi: int = res - 1
+		var py_lo: int = 0
+		var py_hi: int = res - 1
+		if uv0.x < 900.0 and uv1.x < 900.0:
+			var blo_u: float = minf(uv0.x, uv1.x) - pad_uv
+			var bhi_u: float = maxf(uv0.x, uv1.x) + pad_uv
+			var blo_v: float = minf(uv0.y, uv1.y) - pad_uv
+			var bhi_v: float = maxf(uv0.y, uv1.y) + pad_uv
+			px_lo = clampi(int(floor(((blo_u - u_min) / u_span) * float(res - 1))), 0, res - 1)
+			px_hi = clampi(int(ceil(((bhi_u - u_min) / u_span) * float(res - 1))), 0, res - 1)
+			py_lo = clampi(int(floor(((blo_v - v_min) / v_span) * float(res - 1))), 0, res - 1)
+			py_hi = clampi(int(ceil(((bhi_v - v_min) / v_span) * float(res - 1))), 0, res - 1)
+
+		var p0_s: Vector3 = p0 * planet_r
+		var p1_s: Vector3 = p1 * planet_r
+		var seg_d: Vector3 = p1_s - p0_s
+		var seg_len_sq: float = maxf(seg_d.length_squared(), 1e-4)
+
+		for py in range(py_lo, py_hi + 1):
+			var vv: float = v_min + float(py) * inv_res_m1 * v_span
+			var row_off: int = py * res
+			for px in range(px_lo, px_hi + 1):
+				var idx: int = row_off + px
+				var sd_dir: Vector3
+				if dir_valid[idx] != 0:
+					sd_dir = dir_cache[idx]
+				else:
+					var uu: float = u_min + float(px) * inv_res_m1 * u_span
+					sd_dir = get_cube_point(f_idx, uu, vv).normalized()
+					dir_cache[idx] = sd_dir
+					dir_valid[idx] = 1
+				var pt_s: Vector3 = sd_dir * planet_r
+				var t_seg: float = clampf((pt_s - p0_s).dot(seg_d) / seg_len_sq, 0.0, 1.0)
+				var d_m: float = pt_s.distance_to(p0_s + seg_d * t_seg)
+				var r_sd: float = d_m - hw
+				if r_sd < road_sdfs[idx]:
+					road_sdfs[idx] = r_sd
+					var s_m: float = lerpf(s0_m, s1_m, t_seg)
+					dash_vals[idx] = 0.5 + 0.5 * cos(s_m * TAU / 8.0)
+					var m_off: int = idx * 4
+					meta_bytes[m_off] = clampi(int(round(r_cls * 255.0)), 0, 255)
+					meta_bytes[m_off + 2] = clampi(int(round((hw / 8.0) * 255.0)), 0, 255)
+
+	# 2. Bake intersecting settlement urban layouts
+	for s in hit_settlements:
+		var s_dir: Vector3 = s["dir"]
+		var s_clear_m: float = float(s.get("clear_radius_m", 66.0)) + 10.0
+		var s_clear_sq: float = s_clear_m * s_clear_m
+		var cuv: Vector2 = _project_dir_onto_face_uv(s_dir, f_idx)
+		var px_lo: int = 0
+		var px_hi: int = res - 1
+		var py_lo: int = 0
+		var py_hi: int = res - 1
+		if cuv.x < 900.0:
+			var rad_uv: float = (s_clear_m + 6.0) / (planet_r * 0.36)
+			px_lo = clampi(int(floor(((cuv.x - rad_uv - u_min) / u_span) * float(res - 1))), 0, res - 1)
+			px_hi = clampi(int(ceil(((cuv.x + rad_uv - u_min) / u_span) * float(res - 1))), 0, res - 1)
+			py_lo = clampi(int(floor(((cuv.y - rad_uv - v_min) / v_span) * float(res - 1))), 0, res - 1)
+			py_hi = clampi(int(ceil(((cuv.y + rad_uv - v_min) / v_span) * float(res - 1))), 0, res - 1)
+
+		for py in range(py_lo, py_hi + 1):
+			var vv: float = v_min + float(py) * inv_res_m1 * v_span
+			var row_off: int = py * res
+			for px in range(px_lo, px_hi + 1):
+				var idx: int = row_off + px
+				var sd_dir: Vector3
+				if dir_valid[idx] != 0:
+					sd_dir = dir_cache[idx]
+				else:
+					var uu: float = u_min + float(px) * inv_res_m1 * u_span
+					sd_dir = get_cube_point(f_idx, uu, vv).normalized()
+					dir_cache[idx] = sd_dir
+					dir_valid[idx] = 1
+				var local_xz: Vector2 = SettlementLayoutClass.dir_to_local_xz(s, sd_dir, planet_r)
+				if local_xz.length_squared() > s_clear_sq:
+					continue
+				var zinfo: Dictionary = SettlementLayoutClass.query_local_zone(s, local_xz)
+				var r_sd: float = float(zinfo["road_sd"])
+				var sw_sd: float = float(zinfo["sidewalk_sd"])
+				var pl_sd: float = float(zinfo["plaza_sd"])
+				var pp_sd: float = float(zinfo["park_path_sd"])
+				var pk_sd: float = float(zinfo["park_sd"])
+				var w_sd: float = minf(sw_sd, minf(pl_sd, pp_sd))
+
+				if r_sd < road_sdfs[idx]:
+					road_sdfs[idx] = r_sd
+					dash_vals[idx] = 0.5 + 0.5 * cos(float(zinfo.get("dash_s", 0.0)) * TAU / 8.0)
+				if w_sd < walk_sdfs[idx]:
+					walk_sdfs[idx] = w_sd
+				if pk_sd < park_sdfs[idx]:
+					park_sdfs[idx] = pk_sd
+
+				var m_off: int = idx * 4
+				var r_cls: float = float(zinfo.get("road_class", 0.5))
+				var r_hw: float = float(zinfo.get("road_hw", 0.0))
+				var is_cw: bool = bool(zinfo.get("crosswalk", false))
+				var walk_sub: float = 0.25
+				if is_cw and r_sd < 0.35:
+					walk_sub = 1.0
+				elif pl_sd <= pp_sd and pl_sd <= sw_sd:
+					walk_sub = 0.75
+				elif pp_sd <= sw_sd:
+					walk_sub = 0.50
+				if r_sd <= road_sdfs[idx] + 0.05:
+					meta_bytes[m_off] = clampi(int(round(r_cls * 255.0)), 0, 255)
+					meta_bytes[m_off + 2] = clampi(int(round((r_hw / 8.0) * 255.0)), 0, 255)
+				meta_bytes[m_off + 1] = clampi(int(round(walk_sub * 255.0)), 0, 255)
+				meta_bytes[m_off + 3] = 255
+
+	var mask_bytes := PackedByteArray()
+	mask_bytes.resize(total * 4)
+	for i in range(total):
+		var b_off: int = i * 4
+		mask_bytes[b_off] = _encode_sdf_byte(road_sdfs[i])
+		mask_bytes[b_off + 1] = _encode_sdf_byte(walk_sdfs[i])
+		mask_bytes[b_off + 2] = _encode_sdf_byte(park_sdfs[i])
+		mask_bytes[b_off + 3] = clampi(int(round(dash_vals[i] * 255.0)), 0, 255)
+
+	return {
+		"has_zone_mask": true,
+		"res": res,
+		"mask_bytes": mask_bytes,
+		"meta_bytes": meta_bytes,
+		"uv_min": Vector2(u_min, v_min),
+		"uv_span": Vector2(u_span, v_span),
 	}
 
 ## Thread-safe base-height/biome grid builder for a single ~37m micro-tile (base_subs = 24 or 48).
@@ -571,8 +844,13 @@ func apply_chunk_data(data: Dictionary, enable_collision: bool = true) -> void:
 	subdivisions = int(data.get("subs", subdivisions))
 	lod_mode = LODMode.MACRO_MEDIUM if subdivisions >= 48 else LODMode.MACRO_COARSE
 
+	var z_data: Dictionary = data.get("zone_data", {})
+	if not z_data.is_empty():
+		_apply_zone_data(z_data)
+
 	var custom0: PackedFloat32Array = data.get("custom0", PackedFloat32Array())
 	mesh_instance.mesh = _make_array_mesh(verts, normals, data["uvs"], data["uvs2"], data["colors"], custom0, indices)
+	mesh_instance.material_override = _get_chunk_material()
 
 	var w_data: Dictionary = data.get("water_data", {})
 	if not w_data.is_empty():
@@ -589,6 +867,43 @@ func apply_chunk_data(data: Dictionary, enable_collision: bool = true) -> void:
 	if veg_spawner and not veg_data.is_empty():
 		veg_spawner.apply_vegetation_data(veg_data)
 		has_vegetation = not veg_data.get("culled", false)
+
+func _apply_zone_data(z_data: Dictionary) -> void:
+	has_zone_mask = bool(z_data.get("has_zone_mask", false))
+	chunk_uv_min = z_data.get("uv_min", Vector2.ZERO)
+	chunk_uv_span = z_data.get("uv_span", Vector2(0.125, 0.125))
+	if not has_zone_mask:
+		if chunk_zone_mat != null:
+			_active_zone_mats.erase(chunk_zone_mat)
+		chunk_zone_mat = null
+		zone_mask_tex = null
+		zone_meta_tex = null
+		return
+	var res: int = int(z_data.get("res", ZONE_MASK_RES))
+	var m_bytes: PackedByteArray = z_data.get("mask_bytes", PackedByteArray())
+	var meta_bytes: PackedByteArray = z_data.get("meta_bytes", PackedByteArray())
+	if m_bytes.size() != res * res * 4 or meta_bytes.size() != res * res * 4:
+		has_zone_mask = false
+		return
+	var mask_img := Image.create_from_data(res, res, false, Image.FORMAT_RGBA8, m_bytes)
+	var meta_img := Image.create_from_data(res, res, false, Image.FORMAT_RGBA8, meta_bytes)
+	zone_mask_tex = ImageTexture.create_from_image(mask_img)
+	zone_meta_tex = ImageTexture.create_from_image(meta_img)
+	if chunk_zone_mat == null:
+		chunk_zone_mat = ShaderMaterial.new()
+		chunk_zone_mat.shader = _get_material().shader
+		chunk_zone_mat.set_shader_parameter("planet_radius", BiomeManagerClass.PLANET_RADIUS)
+		chunk_zone_mat.set_shader_parameter("water_level", BiomeManagerClass.WATER_LEVEL)
+		chunk_zone_mat.set_shader_parameter("has_deform_tex", false)
+		chunk_zone_mat.set_shader_parameter("wetness_factor", _current_wetness)
+		_active_zone_mats.append(chunk_zone_mat)
+	_apply_zone_params_to_mat(chunk_zone_mat)
+	for st in subtiles.values():
+		var std: SubTileData = st
+		if std.deform_mat != null:
+			_apply_zone_params_to_mat(std.deform_mat)
+		elif std.mesh_inst != null:
+			std.mesh_inst.material_override = _get_chunk_material()
 
 func _apply_water_data(w_data: Dictionary) -> void:
 	var w_arrays: Array = []
@@ -720,7 +1035,7 @@ func get_or_create_subtile(sx: int, sy: int) -> SubTileData:
 	st.sy = sy
 	st.mesh_inst = MeshInstance3D.new()
 	st.mesh_inst.name = "SubMesh_%d_%d" % [sx, sy]
-	st.mesh_inst.material_override = _get_material()
+	st.mesh_inst.material_override = _get_chunk_material()
 	st.mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	subtiles_container.add_child(st.mesh_inst)
 
@@ -783,6 +1098,8 @@ func free_subtiles() -> void:
 			std.mesh_inst.queue_free()
 		if is_instance_valid(std.static_body):
 			std.static_body.queue_free()
+		if std.deform_mat != null:
+			_active_deform_mats.erase(std.deform_mat)
 		std.deform_mat = null
 		std.deform_tex = null
 		std.deform_img = null
@@ -839,8 +1156,9 @@ func rebuild_subtile(
 					st.deform_mat = _create_subtile_deform_material(u0, v0, t_span, st.deform_tex)
 				st.mesh_inst.material_override = st.deform_mat
 		elif st.deform_mat != null:
+			_active_deform_mats.erase(st.deform_mat)
 			st.deform_mat = null
-			st.mesh_inst.material_override = _get_material()
+			st.mesh_inst.material_override = _get_chunk_material()
 
 	# 2. Rebuild mesh geometry if LOD, edge stitching, or height deltas changed
 	if update_mesh or st.current_subs != eff_subs or st.last_edge_segs != edge_segs:
@@ -1040,9 +1358,18 @@ static func _stitch_tile_edges(
 				uvs2[idx] = uvs2[i0].lerp(uvs2[i1], t)
 				custom0[idx * 2] = lerpf(custom0[i0 * 2], custom0[i1 * 2], t)
 
+func _exit_tree() -> void:
+	clear()
+
 func clear() -> void:
 	remove_collision()
 	free_subtiles()
+	has_zone_mask = false
+	zone_mask_tex = null
+	zone_meta_tex = null
+	if chunk_zone_mat != null:
+		_active_zone_mats.erase(chunk_zone_mat)
+	chunk_zone_mat = null
 	cached_verts = PackedVector3Array()
 	cached_normals = PackedVector3Array()
 	cached_indices = PackedInt32Array()

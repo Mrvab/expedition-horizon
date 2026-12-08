@@ -53,6 +53,13 @@ var controls_panel: PanelContainer
 var photo_indicator: PanelContainer
 var interaction_prompt_panel: PanelContainer
 var interaction_prompt_label: Label
+var shelter_status_panel: PanelContainer
+var shelter_status_label: Label
+var shelter_sub_label: Label
+var build_mode_panel: PanelContainer
+var build_mode_title_label: Label
+var build_mode_detail_label: Label
+var _build_hud_active: bool = false
 var radio_banner: PanelContainer
 var radio_banner_label: Label
 var radio_banner_timer: float = 0.0
@@ -171,6 +178,7 @@ func _create_ui_elements() -> void:
 	_create_controls_panel()
 	_create_weapon_hotbar()
 	_create_interaction_prompt()
+	_create_shelter_hud()
 	_create_radio_banner()
 	_create_photo_mode_indicator()
 
@@ -387,7 +395,7 @@ func _create_controls_panel() -> void:
 	vb.add_child(title)
 
 	var text: Label = Label.new()
-	text.text = "W/A/S/D: Move / Drive  |  SPACE: Jump / Brake  |  SHIFT: Sprint / Boost\nQ: Dash  |  CTRL: Slide / Crouch  |  E: Car  |  V: Switch Car\nMouse: Look & Aim  |  RMB: Sights / Orbit  |  LMB / F: Shoot / Swing\n1-6 / Wheel: Weapons  |  R: Reload  |  M: Map  |  G / Shift+G: Regen Planet"
+	text.text = "W/A/S/D: Move / Drive  |  SPACE: Jump / Brake  |  SHIFT: Sprint / Boost\nQ: Dash / Lock Door  |  CTRL: Slide / Crouch  |  E: Use / Door / Car  |  V: Switch Car\nMouse: Look & Aim  |  B: Build Shelter  |  C: Cam / 1st-Person Interior\n1-6: Weapons  |  R: Reload / Rotate  |  M: Map  |  G / Shift+G: Regen Planet"
 	text.add_theme_font_size_override("font_size", 9)
 	text.add_theme_color_override("font_color", Color(0.9, 0.92, 0.96, 0.88))
 	vb.add_child(text)
@@ -447,8 +455,8 @@ func _create_interaction_prompt() -> void:
 	interaction_prompt_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	interaction_prompt_panel.offset_left = -210
 	interaction_prompt_panel.offset_right = 210
-	interaction_prompt_panel.offset_top = -126
-	interaction_prompt_panel.offset_bottom = -88
+	interaction_prompt_panel.offset_top = -132
+	interaction_prompt_panel.offset_bottom = -94
 	_apply_glass_style(interaction_prompt_panel, Color(0.04, 0.10, 0.16, 0.88), Color(0.3, 0.95, 0.75, 0.7))
 	interaction_prompt_panel.visible = false
 	root_control.add_child(interaction_prompt_panel)
@@ -543,7 +551,7 @@ func set_active_vehicle(v: Node3D) -> void:
 		var on_foot_char: bool = (vehicle.get("is_player_character") == true)
 		_is_on_foot_hud = on_foot_char
 		if weapon_hotbar_panel:
-			weapon_hotbar_panel.visible = on_foot_char and not _is_photo_hud
+			weapon_hotbar_panel.visible = on_foot_char and not _is_photo_hud and not _build_hud_active
 		if not on_foot_char:
 			_is_sniper_scoped = false
 			_refresh_reticle()
@@ -688,6 +696,16 @@ func show_planet_regen_banner(title_text: String, subtitle_text: String) -> void
 		biome_banner.modulate.a = 1.0
 		biome_timer = 4.2
 
+func show_settlement_notification(s_name: String, s_kind: String, biome_name: String) -> void:
+	var prefix: String = "CITY DISTRICT" if s_kind == "city" else "VILLAGE SETTLEMENT"
+	if biome_label:
+		biome_label.text = "%s · %s" % [prefix, s_name.to_upper()]
+	if biome_sub_label:
+		biome_sub_label.text = "%s · Enterable Buildings · Fortify Doors & Claim Safe-Houses ([B])" % biome_name
+	if biome_banner:
+		biome_banner.modulate.a = 1.0
+		biome_timer = 4.8
+
 func update_time(time_hours: float, time_str: String) -> void:
 	var icon: String = "☀️"
 	if time_hours < 5.5 or time_hours > 20.5:
@@ -702,7 +720,11 @@ func set_photo_mode(active: bool) -> void:
 	if photo_indicator:
 		photo_indicator.visible = active
 	if weapon_hotbar_panel:
-		weapon_hotbar_panel.visible = _is_on_foot_hud and not active
+		weapon_hotbar_panel.visible = _is_on_foot_hud and not active and not _build_hud_active
+	if build_mode_panel:
+		build_mode_panel.visible = _build_hud_active and not active
+	if shelter_status_panel and active:
+		shelter_status_panel.visible = false
 	if interaction_prompt_panel and active:
 		interaction_prompt_panel.visible = false
 	if controls_panel:
@@ -855,3 +877,106 @@ func _get_cardinal(deg: float) -> String:
 	var cardinals: Array[String] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW", "N"]
 	var idx: int = int(round(deg / 45.0)) % 8
 	return cardinals[idx]
+
+func _create_shelter_hud() -> void:
+	shelter_status_panel = PanelContainer.new()
+	shelter_status_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	shelter_status_panel.offset_left = 18
+	shelter_status_panel.offset_right = 335
+	shelter_status_panel.offset_top = 148
+	shelter_status_panel.offset_bottom = 204
+	_apply_glass_style(shelter_status_panel, Color(0.05, 0.12, 0.14, 0.86), Color(0.28, 0.88, 0.68, 0.55))
+	shelter_status_panel.visible = false
+	root_control.add_child(shelter_status_panel)
+
+	var s_vb := VBoxContainer.new()
+	s_vb.add_theme_constant_override("separation", 2)
+	shelter_status_panel.add_child(s_vb)
+
+	shelter_status_label = Label.new()
+	shelter_status_label.text = "SHELTER STATUS"
+	shelter_status_label.add_theme_font_size_override("font_size", 11)
+	shelter_status_label.add_theme_color_override("font_color", Color(0.38, 0.96, 0.68))
+	s_vb.add_child(shelter_status_label)
+
+	shelter_sub_label = Label.new()
+	shelter_sub_label.text = "Openings: 0/0 · Bed: No · Bench: No"
+	shelter_sub_label.add_theme_font_size_override("font_size", 10)
+	shelter_sub_label.add_theme_color_override("font_color", Color(0.84, 0.92, 0.95))
+	s_vb.add_child(shelter_sub_label)
+
+	build_mode_panel = PanelContainer.new()
+	build_mode_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	build_mode_panel.offset_left = -335
+	build_mode_panel.offset_right = 335
+	build_mode_panel.offset_top = -86
+	build_mode_panel.offset_bottom = -14
+	_apply_glass_style(build_mode_panel, Color(0.05, 0.11, 0.16, 0.90), Color(0.28, 0.92, 0.66, 0.72))
+	build_mode_panel.visible = false
+	root_control.add_child(build_mode_panel)
+
+	var b_vb := VBoxContainer.new()
+	b_vb.add_theme_constant_override("separation", 2)
+	build_mode_panel.add_child(b_vb)
+
+	build_mode_title_label = Label.new()
+	build_mode_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	build_mode_title_label.add_theme_font_size_override("font_size", 12)
+	build_mode_title_label.add_theme_color_override("font_color", Color(0.36, 0.98, 0.72))
+	b_vb.add_child(build_mode_title_label)
+
+	build_mode_detail_label = Label.new()
+	build_mode_detail_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	build_mode_detail_label.add_theme_font_size_override("font_size", 10)
+	build_mode_detail_label.add_theme_color_override("font_color", Color(0.86, 0.92, 0.96))
+	b_vb.add_child(build_mode_detail_label)
+
+func update_shelter_status(st: Dictionary, visible_flag: bool) -> void:
+	if not shelter_status_panel or not shelter_status_label or not shelter_sub_label:
+		return
+	if not visible_flag or st.is_empty():
+		shelter_status_panel.visible = false
+		return
+	shelter_status_panel.visible = true
+	var bname: String = str(st.get("display_name", "Building"))
+	var sealed_n: int = int(st.get("sealed_openings", 0))
+	var total_n: int = int(st.get("total_openings", 0))
+	var secured: bool = bool(st.get("is_secured", false))
+	var claimed: bool = bool(st.get("is_claimed_safehouse", false))
+	var has_bench: bool = bool(st.get("has_workbench", false))
+	var has_light: bool = bool(st.get("has_light", false))
+	if secured:
+		shelter_status_label.text = "SAFE-HOUSE SECURED · %s" % bname.to_upper()
+		shelter_status_label.add_theme_color_override("font_color", Color(0.35, 0.98, 0.58))
+	elif claimed:
+		shelter_status_label.text = "SAFE-HOUSE CLAIMED · %s" % bname
+		shelter_status_label.add_theme_color_override("font_color", Color(1.0, 0.84, 0.34))
+	else:
+		shelter_status_label.text = "INSIDE: %s" % bname
+		shelter_status_label.add_theme_color_override("font_color", Color(0.65, 0.88, 1.0))
+	shelter_sub_label.text = "Openings Sealed: %d/%d  |  Bed:%s  Bench:%s  Light:%s" % [
+		sealed_n, total_n,
+		"Yes" if claimed else "No",
+		"Yes" if has_bench else "No",
+		"On" if has_light else "No",
+	]
+
+func update_build_mode_hud(active: bool, _mod_type: String, spec: Dictionary, wood: int, metal: int, valid: bool, reason: String) -> void:
+	_build_hud_active = active
+	if build_mode_panel:
+		build_mode_panel.visible = active
+	if weapon_hotbar_panel:
+		var on_foot: bool = (vehicle != null and vehicle.get("is_player_character") == true)
+		weapon_hotbar_panel.visible = on_foot and (not active)
+	if not active:
+		return
+	var title: String = str(spec.get("title", "Piece"))
+	var wc: int = int(spec.get("wood_cost", 0))
+	var mc: int = int(spec.get("metal_cost", 0))
+	if build_mode_title_label:
+		build_mode_title_label.text = "[BUILD MODE]  %s  (Cost: %dW / %dM)   |   SCRAP: %d Wood · %d Metal" % [
+			title, wc, mc, wood, metal
+		]
+		build_mode_title_label.add_theme_color_override("font_color", Color(0.36, 0.98, 0.70) if valid else Color(1.0, 0.66, 0.32))
+	if build_mode_detail_label:
+		build_mode_detail_label.text = "%s  —  [1-0 / Wheel] Select  [R] Rotate  [LMB] Place/Repair  [RMB] Dismantle  [B] Exit" % reason

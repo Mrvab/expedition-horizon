@@ -158,6 +158,110 @@ var is_sniper_equipped: bool = false
 var is_aiming: bool = false
 var is_reloading: bool = false
 var weapon_ammo: Dictionary = {}
+var base_build_mgr_ref: Node = null
+var day_night_ref: Node = null
+var is_inside_building: bool = false
+var is_inside_safehouse: bool = false
+var _sniper_fp_hidden: bool = false
+var _interior_fp_hidden: bool = false
+
+func set_base_build_refs(p_bbm: Node, p_dn: Node = null, _p_zm: Node = null, _p_hud: Node = null) -> void:
+	base_build_mgr_ref = p_bbm
+	day_night_ref = p_dn
+
+func resupply_all_ammo(_mags: int = 2) -> void:
+	for wid in WeaponCatalogClass.SLOT_ORDER:
+		var cfg: Dictionary = WeaponCatalogClass.get_weapon_config(wid)
+		var ms: int = int(cfg.get("mag_size", 0))
+		if ms > 0:
+			weapon_ammo[wid] = ms
+	var cur_cfg: Dictionary = WeaponCatalogClass.get_weapon_config(current_weapon_id)
+	weapon_changed.emit(current_weapon_id, int(weapon_ammo.get(current_weapon_id, 0)), int(cur_cfg.get("mag_size", 0)))
+
+func set_first_person_interior_hidden(hidden: bool) -> void:
+	_interior_fp_hidden = hidden
+	_apply_combined_fp_visibility()
+
+func _apply_combined_fp_visibility() -> void:
+	var hide_body: bool = _sniper_hidden or _interior_fp_hidden
+	if visual_root and is_instance_valid(visual_root):
+		visual_root.visible = not hide_body
+
+func _get_camera_aim_ray() -> Dictionary:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		var up: Vector3 = global_position.normalized()
+		return {"origin": global_position + up * 1.45, "dir": (-global_transform.basis.z).normalized()}
+	var vp_sz: Vector2 = get_viewport().get_visible_rect().size * 0.5
+	var origin: Vector3 = cam.project_ray_origin(vp_sz)
+	var dir: Vector3 = cam.project_ray_normal(vp_sz).normalized()
+	return {"origin": origin, "dir": dir}
+
+func _try_build_mode_input(event: InputEvent) -> bool:
+	if not is_active_on_foot or base_build_mgr_ref == null:
+		return false
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_B:
+			var now_bm: bool = base_build_mgr_ref.toggle_build_mode()
+			if now_bm:
+				set_sniper_first_person_hidden(false)
+			get_viewport().set_input_as_handled()
+			return true
+		if event.keycode == KEY_Q:
+			var ray_q: Dictionary = _get_camera_aim_ray()
+			var res_q: Dictionary = base_build_mgr_ref.toggle_lock_aimed(ray_q["origin"], ray_q["dir"], global_position)
+			if bool(res_q.get("handled", false)):
+				get_viewport().set_input_as_handled()
+				return true
+
+	var bm_on: bool = bool(base_build_mgr_ref.get("build_mode_active"))
+	if not bm_on:
+		return false
+
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.keycode:
+			KEY_1: base_build_mgr_ref.select_blueprint_slot(0); get_viewport().set_input_as_handled(); return true
+			KEY_2: base_build_mgr_ref.select_blueprint_slot(1); get_viewport().set_input_as_handled(); return true
+			KEY_3: base_build_mgr_ref.select_blueprint_slot(2); get_viewport().set_input_as_handled(); return true
+			KEY_4: base_build_mgr_ref.select_blueprint_slot(3); get_viewport().set_input_as_handled(); return true
+			KEY_5: base_build_mgr_ref.select_blueprint_slot(4); get_viewport().set_input_as_handled(); return true
+			KEY_6: base_build_mgr_ref.select_blueprint_slot(5); get_viewport().set_input_as_handled(); return true
+			KEY_7: base_build_mgr_ref.select_blueprint_slot(6); get_viewport().set_input_as_handled(); return true
+			KEY_8: base_build_mgr_ref.select_blueprint_slot(7); get_viewport().set_input_as_handled(); return true
+			KEY_9: base_build_mgr_ref.select_blueprint_slot(8); get_viewport().set_input_as_handled(); return true
+			KEY_0: base_build_mgr_ref.select_blueprint_slot(9); get_viewport().set_input_as_handled(); return true
+			KEY_R:
+				base_build_mgr_ref.rotate_blueprint()
+				get_viewport().set_input_as_handled()
+				return true
+			KEY_BRACKETLEFT:
+				base_build_mgr_ref.cycle_blueprint(-1)
+				get_viewport().set_input_as_handled()
+				return true
+			KEY_BRACKETRIGHT:
+				base_build_mgr_ref.cycle_blueprint(1)
+				get_viewport().set_input_as_handled()
+				return true
+	elif event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			base_build_mgr_ref.cycle_blueprint(-1)
+			get_viewport().set_input_as_handled()
+			return true
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			base_build_mgr_ref.cycle_blueprint(1)
+			get_viewport().set_input_as_handled()
+			return true
+		elif event.button_index == MOUSE_BUTTON_LEFT:
+			var ray_l: Dictionary = _get_camera_aim_ray()
+			base_build_mgr_ref.try_place_or_repair(ray_l["origin"], ray_l["dir"], global_position)
+			get_viewport().set_input_as_handled()
+			return true
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			var ray_r: Dictionary = _get_camera_aim_ray()
+			base_build_mgr_ref.try_dismantle_aimed(ray_r["origin"], ray_r["dir"])
+			get_viewport().set_input_as_handled()
+			return true
+	return false
 var _reload_timer: float = 0.0
 var _reload_duration: float = 1.1
 var _auto_reload_delay: float = 0.0
@@ -333,8 +437,7 @@ func set_sniper_first_person_hidden(hidden: bool) -> void:
 	if _sniper_hidden == hidden:
 		return
 	_sniper_hidden = hidden
-	if visual_root:
-		visual_root.visible = not hidden
+	_apply_combined_fp_visibility()
 
 func _setup_weapon_system() -> void:
 	for cfg in WeaponCatalogClass.get_all_slot_configs():
@@ -643,6 +746,8 @@ func _query_terrain_normal(planet_up: Vector3) -> Vector3:
 	return planet_up
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _try_build_mode_input(event):
+		return
 	if not is_active_on_foot or not controls_enabled or not combat_input_enabled or _synthetic_mode:
 		return
 
@@ -763,8 +868,12 @@ func _physics_process(delta: float) -> void:
 	if _regen_delay_timer > 0.0:
 		_regen_delay_timer = maxf(0.0, _regen_delay_timer - delta)
 	elif current_health < max_health:
-		current_health = minf(max_health, current_health + health_regen_rate * delta)
+		var regen_mult: float = 3.0 if is_inside_safehouse else (1.5 if is_inside_building else 1.0)
+		current_health = minf(max_health, current_health + health_regen_rate * regen_mult * delta)
 		health_changed.emit(current_health, max_health)
+	if base_build_mgr_ref and is_instance_valid(base_build_mgr_ref) and is_active_on_foot and bool(base_build_mgr_ref.get("build_mode_active")):
+		var ray_p: Dictionary = _get_camera_aim_ray()
+		base_build_mgr_ref.update_preview(ray_p["origin"], ray_p["dir"], global_position)
 
 	if controls_enabled and combat_input_enabled and not _synthetic_mode:
 		var block_mouse: bool = camera_ref != null and camera_ref.has_method("should_block_combat_mouse") and bool(camera_ref.should_block_combat_mouse())
@@ -1544,7 +1653,20 @@ func _apply_melee_cleave(origin_pos: Vector3, swing_dir: Vector3, planet_up: Vec
 			if not hit.is_empty():
 				var hp: Vector3 = hit["position"]
 				var col_o: Object = hit.get("collider")
-				if col_o is StaticBody3D and col_o.name == "VegetationColliders" and world_streamer_ref and world_streamer_ref.has_method("destroy_vegetation_at_point"):
+				if col_o is StaticBody3D and (col_o.has_meta("building_ref") or col_o.has_meta("enterable_building_ref") or col_o.has_meta("settlement_prop_ref")) and world_streamer_ref and world_streamer_ref.get("settlement_manager") != null:
+					var b_res: Dictionary = world_streamer_ref.settlement_manager.damage_building_hit(col_o, int(hit.get("shape", 0)), hp, 60.0, "fire_axe")
+					if audio_mgr_ref and audio_mgr_ref.has_method("play_melee_hit_sfx"):
+						audio_mgr_ref.play_melee_hit_sfx(hp)
+					if weapon_fx_ref:
+						var dc_b: Color = b_res.get("debris_color", Color(0.55, 0.50, 0.45))
+						weapon_fx_ref.spawn_impact_burst(hp, Color(1.0, 0.80, 0.40), 0.24)
+						if weapon_fx_ref.has_method("spawn_debris_burst"):
+							weapon_fx_ref.spawn_debris_burst(hp, planet_up, 5 if bool(b_res.get("broken", false)) else 2, dc_b, 8.0, Vector2(0.10, 0.24))
+					if bool(b_res.get("broken", false)) and hud_ref and hud_ref.has_method("show_hitmarker"):
+						hud_ref.show_hitmarker(bool(b_res.get("collapsed", false)))
+				elif col_o is StaticBody3D and col_o.name == "VegetationColliders" and world_streamer_ref and world_streamer_ref.has_method("destroy_vegetation_at_point"):
+					if base_build_mgr_ref and is_instance_valid(base_build_mgr_ref) and base_build_mgr_ref.has_method("add_scrap"):
+						base_build_mgr_ref.add_scrap(4, 1)
 					var prop_d: Dictionary = world_streamer_ref.destroy_vegetation_at_point(hp, 2.3)
 					if not prop_d.is_empty():
 						if audio_mgr_ref and audio_mgr_ref.has_method("play_melee_hit_sfx"):
@@ -1553,7 +1675,7 @@ func _apply_melee_cleave(origin_pos: Vector3, swing_dir: Vector3, planet_up: Vec
 							var k_str: String = str(prop_d.get("kind", "wood"))
 							var d_col := Color(0.36, 0.24, 0.14) if k_str == "wood" else (Color(0.55, 0.82, 0.96) if k_str == "ice" else Color(0.42, 0.44, 0.48))
 							weapon_fx_ref.spawn_debris_burst(hp, planet_up, 6, d_col, 8.5, Vector2(0.14, 0.30))
-				else:
+				elif not (col_o is StaticBody3D and (col_o.name == "LandmarkCollider" or col_o.name == "SettlementPropBody")):
 					var dm_a: RefCounted = _get_destruction_manager()
 					if dm_a != null:
 						var res_a: Dictionary = dm_a.stamp_divot(hp, 0.36, 0.032, 0.06, 0.44, biome_mgr_ref)
@@ -1614,6 +1736,16 @@ func _resolve_aim_ray(cfg: Dictionary, planet_up: Vector3) -> Dictionary:
 		global_transform.basis = Basis(r_orth, planet_up, -true_fwd).orthonormalized()
 
 	return aim_info
+
+func _get_structural_damage(cfg: Dictionary) -> float:
+	var wkey: String = str(cfg.get("key", ""))
+	match wkey:
+		"pistol_m1911": return 28.0
+		"rifle_ak74": return 26.0
+		"shotgun_spas12": return 16.0
+		"sniper_l118a1": return 150.0
+		"fire_axe": return 60.0
+	return clampf(float(cfg.get("damage", 30.0)), 10.0, 160.0)
 
 func _execute_firearm_shot(cfg: Dictionary, planet_up: Vector3) -> void:
 	var aim_info: Dictionary = _resolve_aim_ray(cfg, planet_up)
@@ -1700,13 +1832,27 @@ func _execute_firearm_shot(cfg: Dictionary, planet_up: Vector3) -> void:
 					if col_obj is RigidBody3D:
 						(col_obj as RigidBody3D).apply_central_impulse(shot_dir * kb * 12.0)
 					elif col_obj is StaticBody3D:
-						if col_obj.name == "VegetationColliders" and (one_shot or pellets > 1) and world_streamer_ref and world_streamer_ref.has_method("destroy_vegetation_at_point"):
+						var is_metal_hit: bool = false
+						if (col_obj.has_meta("building_ref") or col_obj.has_meta("enterable_building_ref") or col_obj.has_meta("settlement_prop_ref")) and world_streamer_ref and world_streamer_ref.get("settlement_manager") != null:
+							var struct_dmg: float = _get_structural_damage(cfg)
+							var b_hit: Dictionary = world_streamer_ref.settlement_manager.damage_building_hit(col_obj, int(hit.get("shape", 0)), hit_pos, struct_dmg, str(cfg.get("key", "bullet")))
+							is_metal_hit = (int(b_hit.get("role", 1)) == 0)
+							if bool(b_hit.get("hit", false)):
+								if weapon_fx_ref and weapon_fx_ref.has_method("spawn_debris_burst"):
+									var h_norm: Vector3 = hit.get("normal", planet_up)
+									var dc_s: Color = b_hit.get("debris_color", Color(0.55, 0.50, 0.45))
+									weapon_fx_ref.spawn_debris_burst(hit_pos, h_norm, 4 if bool(b_hit.get("broken", false)) else 2, dc_s, 7.0, Vector2(0.08, 0.18))
+								if bool(b_hit.get("broken", false)):
+									any_hit = true
+									if bool(b_hit.get("collapsed", false)):
+										any_kill = true
+						elif col_obj.name == "VegetationColliders" and (one_shot or pellets > 1) and world_streamer_ref and world_streamer_ref.has_method("destroy_vegetation_at_point"):
 							var p_hit: Dictionary = world_streamer_ref.destroy_vegetation_at_point(hit_pos, 2.2)
 							if not p_hit.is_empty() and weapon_fx_ref and weapon_fx_ref.has_method("spawn_debris_burst"):
 								var ks: String = str(p_hit.get("kind", "wood"))
 								var dc := Color(0.36, 0.24, 0.14) if ks == "wood" else (Color(0.55, 0.82, 0.96) if ks == "ice" else Color(0.42, 0.44, 0.48))
 								weapon_fx_ref.spawn_debris_burst(hit_pos, planet_up, 5, dc, 9.0, Vector2(0.12, 0.28))
-						elif col_obj.name != "LandmarkCollider":
+						elif col_obj.name != "LandmarkCollider" and col_obj.name != "SettlementPropBody":
 							var dm_g: RefCounted = _get_destruction_manager()
 							if dm_g != null:
 								if one_shot:
@@ -1720,7 +1866,7 @@ func _execute_firearm_shot(cfg: Dictionary, planet_up: Vector3) -> void:
 					if weapon_fx_ref:
 						weapon_fx_ref.spawn_impact_burst(hit_pos, Color(1.0, 0.78, 0.35), 0.22)
 					if audio_mgr_ref and audio_mgr_ref.has_method("play_bullet_impact_sfx"):
-						audio_mgr_ref.play_bullet_impact_sfx(hit_pos, false, col_obj is RigidBody3D or col_obj is VehicleBody3D)
+						audio_mgr_ref.play_bullet_impact_sfx(hit_pos, false, col_obj is RigidBody3D or col_obj is VehicleBody3D or (col_obj is StaticBody3D and (col_obj.has_meta("building_ref") or col_obj.has_meta("enterable_building_ref"))))
 
 		if weapon_fx_ref and not _sniper_hidden:
 			var t_rad: float = 0.032 if one_shot else 0.018

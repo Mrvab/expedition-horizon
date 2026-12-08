@@ -322,6 +322,32 @@ func _update_collision_telemetry(delta: float) -> void:
 	if contact_cnt > 0 and dv_mag >= 4.2 and _crash_sfx_cooldown <= 0.0:
 		_crash_sfx_cooldown = 0.28
 		vehicle_crashed.emit(dv_mag, global_position)
+		var pre_speed_kmh: float = maxf(speed_kmh, _prev_physics_vel.length() * 3.6)
+		var fwd_hit: Vector3 = global_position + (-global_transform.basis.z) * 1.65
+		var smashed_light_only: bool = false
+		var hit_heavy_structure: bool = false
+		var sm = world_streamer_ref.settlement_manager if (world_streamer_ref and is_instance_valid(world_streamer_ref) and world_streamer_ref.get("settlement_manager") != null) else null
+		for c_body in get_colliding_bodies():
+			if not (c_body is StaticBody3D):
+				continue
+			if c_body.has_meta("building_ref") or c_body.has_meta("enterable_building_ref") or c_body.has_meta("settlement_prop_ref") or c_body.has_meta("settlement_prop_batch") or c_body.has_meta("buildable_module_ref"):
+				if sm:
+					var imp_res: Dictionary = sm.apply_vehicle_impact(fwd_hit, pre_speed_kmh, dv_mag)
+					if int(imp_res.get("light_props_smashed", 0)) > 0 and not (c_body.has_meta("building_ref") or c_body.has_meta("enterable_building_ref")):
+						smashed_light_only = true
+					elif c_body.has_meta("building_ref") or c_body.has_meta("enterable_building_ref"):
+						hit_heavy_structure = true
+				break
+			elif c_body.name == "VegetationColliders" and world_streamer_ref and world_streamer_ref.has_method("destroy_vegetation_in_radius"):
+				var veg_hit: Array = world_streamer_ref.destroy_vegetation_in_radius(fwd_hit, 2.35)
+				if not veg_hit.is_empty():
+					smashed_light_only = true
+				break
+		# Preserve forward momentum when plowing through light street props or saplings/trees at speed
+		if smashed_light_only and not hit_heavy_structure and pre_speed_kmh >= 24.0:
+			var p_up_v: Vector3 = global_position.normalized() if global_position.length_squared() > 1.0 else Vector3.UP
+			var kept_v: Vector3 = _prev_physics_vel.slide(p_up_v) * 0.78
+			linear_velocity = Vector3(kept_v.x, linear_velocity.y, kept_v.z) if p_up_v.y > 0.9 else kept_v + p_up_v * linear_velocity.dot(p_up_v)
 		if dv_mag >= 11.0:
 			_stamp_impact_dent(global_position, clampf(dv_mag * 0.09, 0.85, 1.55), clampf(dv_mag * 0.010, 0.04, 0.13))
 	_prev_physics_vel = linear_velocity
@@ -379,6 +405,12 @@ func _update_tire_ground_displacement(delta: float) -> void:
 		var berm_m: float = lerpf(0.002, 0.016, slip_boost) * softness
 		var skid_str: float = lerpf(0.14, 0.68, slip_boost)
 		var churn_str: float = clampf(0.18 + slip_boost * 0.48, 0.0, 0.72) * clampf(softness * 1.25, 0.18, 0.85)
+		if biome_mgr_ref and biome_mgr_ref.has_method("get_settlement_surface_at_dir"):
+			var s_surf: Dictionary = biome_mgr_ref.get_settlement_surface_at_dir(cp.normalized())
+			if bool(s_surf.get("paved", false)) or (bool(s_surf.get("in_settlement", false)) and str(s_surf.get("zone", "")) in ["road", "plaza", "sidewalk", "park_path"]):
+				depth_m = 0.0
+				berm_m = 0.0
+				churn_str *= 0.25
 
 		var stamp_from: Vector3 = prev if moved >= 0.12 else (cp - (-global_transform.basis.z) * 0.35)
 		dm.stamp_tire_segment(stamp_from, cp, 0.27, depth_m, berm_m, skid_str, churn_str, biome_mgr_ref)
@@ -945,6 +977,35 @@ func _update_track_surface(delta: float) -> void:
 	var w_mountain: float = weights.get("mountain", 0.0)
 
 	var old_surf_name: String = current_surface_name
+	var on_road_surface: bool = false
+	var route_label: String = ""
+	if biome_mgr_ref.has_method("get_settlement_surface_at_dir"):
+		var s_surf: Dictionary = biome_mgr_ref.get_settlement_surface_at_dir(cur_dir)
+		if bool(s_surf.get("paved", false)):
+			var s_zone: String = str(s_surf.get("zone", "road"))
+			var in_settle: bool = bool(s_surf.get("in_settlement", false))
+			var r_cls: int = int(s_surf.get("road_class", -1))
+			on_road_surface = (s_zone == "road")
+			route_label = str(s_surf.get("route_name", ""))
+			surface_friction_factor = 1.06 if s_zone == "road" else 1.02
+			current_track_surface = 2
+			if not in_settle:
+				current_surface_name = route_label if route_label != "" else "Inter-Biome Highway"
+			elif s_zone == "road":
+				current_surface_name = "City Boulevard" if r_cls == 1 else "Paved Street"
+			elif s_zone == "plaza":
+				current_surface_name = "Civic Plaza"
+			elif s_zone == "sidewalk":
+				current_surface_name = "Paved Sidewalk"
+			else:
+				current_surface_name = "Park Path"
+			if not is_in_air and speed_kmh > 8.0:
+				mud_accumulation = maxf(0.0, mud_accumulation - 0.025 * delta)
+				snow_accumulation = maxf(0.0, snow_accumulation - 0.015 * delta)
+			if current_surface_name != old_surf_name:
+				track_status_changed.emit(on_road_surface, route_label, current_surface_name, current_track_surface)
+			return
+
 	if w_glacier > 0.30:
 		surface_friction_factor = lerpf(0.85, 0.52, w_glacier)
 		current_surface_name = "Glacial Snowfield"

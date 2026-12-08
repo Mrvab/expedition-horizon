@@ -23,6 +23,7 @@ sketchfabkey
 
 # Local scratch experiments & raw downloads
 scratch/
+youtube_release/
 
 # Editor / IDE / OS / Python cache files
 .vscode/

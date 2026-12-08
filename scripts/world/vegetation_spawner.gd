@@ -13,6 +13,7 @@ extends Node3D
 ## - Exact cube-face projection for unique, non-duplicated landmark placement
 
 const BiomeManagerClass = preload("res://scripts/world/biome_manager.gd")
+const SettlementLayoutClass = preload("res://scripts/world/settlement_layout.gd")
 
 # ------------------------------------------------------------------------------
 # 1. Jungle & Rainforest Meshes
@@ -638,6 +639,44 @@ static func build_vegetation_data_spherical(
 			if near_lmark_clear:
 				continue
 
+			# Clear roads, sidewalks, plazas & building lots; populate curated biome Parks!
+			var in_settlement_blocked: bool = false
+			var in_settlement_park: bool = false
+			var settlement_park_sd: float = 0.0
+			var settlement_biome: int = -1
+			var in_settlement_outskirt: bool = false
+			for sc in biome_mgr.settlement_clusters:
+				var sc_dir: Vector3 = sc["dir"]
+				if sphere_dir.dot(sc_dir) >= float(sc["min_dot"]):
+					var clear_ang_s: float = float(sc["clear_radius_m"]) / BiomeManagerClass.PLANET_RADIUS
+					if sphere_dir.angle_to(sc_dir) < clear_ang_s:
+						var local_xz: Vector2 = SettlementLayoutClass.dir_to_local_xz(sc, sphere_dir, BiomeManagerClass.PLANET_RADIUS)
+						if SettlementLayoutClass.query_lot_overlap(sc, local_xz, 1.55):
+							in_settlement_blocked = true
+							break
+						var zinfo: Dictionary = SettlementLayoutClass.query_local_zone(sc, local_xz)
+						var zname: String = str(zinfo["zone"])
+						if zname in ["road", "sidewalk", "plaza", "park_path"] or float(zinfo["sidewalk_sd"]) < 0.45 or float(zinfo["plaza_sd"]) < 0.45 or float(zinfo["park_path_sd"]) < 0.35:
+							in_settlement_blocked = true
+							break
+						elif zname == "park":
+							if float(zinfo["park_path_sd"]) < 0.85:
+								in_settlement_blocked = true
+								break
+							in_settlement_park = true
+							settlement_park_sd = float(zinfo["park_sd"])
+							settlement_biome = int(sc["biome"])
+							break
+						else:
+							in_settlement_outskirt = true
+			if in_settlement_blocked:
+				continue
+			var rn = biome_mgr.get("road_network") if ("road_network" in biome_mgr) else null
+			if not in_settlement_park and rn != null and rn.has_method("query_road_at_dir"):
+				var rinfo: Dictionary = rn.query_road_at_dir(sphere_dir, 2.2)
+				if bool(rinfo.get("on_road", false)):
+					continue
+
 			if near_pyramid_rim and slope > 0.88 and fmod(cell_hash * 71.0, 1.0) > 0.72:
 				var r_roll: float = fmod(cell_hash * 19.0, 1.0)
 				if r_roll < 0.28:
@@ -659,13 +698,33 @@ static func build_vegetation_data_spherical(
 
 			var is_shoreline: bool = (elev < BiomeManagerClass.WATER_LEVEL + 3.2) or (river_f > 0.25 and elev < BiomeManagerClass.WATER_LEVEL + 5.5)
 
-			# Wind-swaying low-poly grass carpet across fertile land below snowline
-			if weights["glacier"] < 0.48 and elev < 66.0 and slope > 0.78:
-				if slot_roll > 0.22 and (weights["jungle"] > 0.25 or moist > -0.25):
-					var g_scale: float = 0.82 + fmod(cell_hash * 17.0, 0.46)
+			# Wind-swaying low-poly grass carpet across fertile land below snowline (and manicured parks)
+			if ((weights["glacier"] < 0.48 and elev < 66.0) or (in_settlement_park and settlement_biome != 3 and elev < 92.0)) and slope > 0.78:
+				if (in_settlement_park and slot_roll > 0.15) or (slot_roll > 0.22 and (weights["jungle"] > 0.25 or moist > -0.25)):
+					var g_scale: float = (0.76 + fmod(cell_hash * 17.0, 0.34)) if in_settlement_park else (0.82 + fmod(cell_hash * 17.0, 0.46))
 					var b_grass: Basis = _align_basis_to(norm, rot_y + PI * 0.25).scaled(Vector3.ONE * g_scale)
 					grass_transforms.append(Transform3D(b_grass, pos - sphere_dir * 0.04))
-					grass_colors.append(Color(weights["jungle"], weights["mountain"], weights["glacier"], weights["foothills"]))
+					if in_settlement_park:
+						var p_col := Color(1.0, 0.0, 0.0, 0.0) if settlement_biome == 0 else (Color(0.25, 0.0, 0.0, 0.55) if settlement_biome == 1 else Color(0.25, 0.75, 0.0, 0.0))
+						grass_colors.append(p_col)
+					else:
+						grass_colors.append(Color(weights["jungle"], weights["mountain"], weights["glacier"], weights["foothills"]))
+
+			# Curated biome Park landscaping inside settlement park zones
+			if in_settlement_park:
+				_spawn_settlement_park_slot(
+					settlement_biome, settlement_park_sd, cell_hash, slot_roll, sub_rand,
+					sphere_dir, norm, pos, rot_y, scale_var, tree_colliders, rock_colliders,
+					jungle_trees, palms, palms_bend, bushes_jungle, ferns, flower_meadows, clovers,
+					savanna_plateaus, autumn_oaks, birches, desert_cacti, cactus_clusters, succulents,
+					pines_detailed, snowy_pines, ice_boulders, crystals, frost_grasses, snowdrops
+				)
+				_record_slot_growth(slot_meta, slot_idx, gx, gy, pos, mm_keys, mm_dict, prev_mm_counts, grass_transforms, prev_grass_n, tree_colliders, prev_tcol_n, rock_colliders, prev_rcol_n)
+				continue
+
+			# Settlement outskirts (urban yards around buildings & streets): keep clean of wild trees/cliffs/boulders while keeping grass & park flora
+			if in_settlement_outskirt:
+				continue
 
 			# Dispatch by dominant biome
 			if weights["glacier"] >= weights["mountain"] and weights["glacier"] >= weights["jungle"] and weights["glacier"] >= weights["foothills"]:
@@ -757,6 +816,91 @@ static func _record_slot_growth(
 # ==============================================================================
 # BIOME SLOT PLACEMENT LOGIC
 # ==============================================================================
+
+static func _spawn_settlement_park_slot(
+	s_biome: int, park_sd: float, cell_hash: float, slot_roll: float, sub_rand: float,
+	sphere_dir: Vector3, norm: Vector3, pos: Vector3, rot_y: float, scale_var: float,
+	tree_colliders: Array, rock_colliders: Array,
+	jungle_trees: Array[Transform3D], palms: Array[Transform3D], palms_bend: Array[Transform3D],
+	bushes_jungle: Array[Transform3D], ferns: Array[Transform3D], flower_meadows: Array[Transform3D], clovers: Array[Transform3D],
+	savanna_plateaus: Array[Transform3D], autumn_oaks: Array[Transform3D], birches: Array[Transform3D],
+	desert_cacti: Array[Transform3D], cactus_clusters: Array[Transform3D], succulents: Array[Transform3D],
+	pines_detailed: Array[Transform3D], snowy_pines: Array[Transform3D],
+	ice_boulders: Array[Transform3D], crystals: Array[Transform3D], frost_grasses: Array[Transform3D], snowdrops: Array[Transform3D]
+) -> void:
+	var near_edge: bool = (park_sd < -1.1 and park_sd > -3.6)
+	var park_scale: float = clampf(scale_var * 0.86, 0.72, 1.08)
+	if s_biome == 0: # Jungle Botanical Park
+		if near_edge and slot_roll > 0.56:
+			if sub_rand < 0.50:
+				palms.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.9, 0.25))
+				tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.45 * park_scale, "height": 7.5})
+			elif sub_rand < 0.82:
+				palms_bend.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.9, 0.25))
+				tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.45 * park_scale, "height": 6.5})
+			else:
+				var j_s: float = park_scale * 0.68
+				jungle_trees.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, j_s, 0.82, 0.30))
+				tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.95 * j_s, "height": 6.5})
+		elif slot_roll > 0.24:
+			if sub_rand < 0.36:
+				flower_meadows.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.92, 0.05))
+			elif sub_rand < 0.68:
+				bushes_jungle.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.78, 0.08))
+			elif sub_rand < 0.88:
+				ferns.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.50, 0.05))
+			else:
+				clovers.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.90, 0.04))
+	elif s_biome == 1: # Foothills Oasis & Cactus Garden
+		if near_edge and slot_roll > 0.58:
+			if sub_rand < 0.55:
+				autumn_oaks.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.88, 0.25))
+				tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.52 * park_scale, "height": 6.5})
+			else:
+				savanna_plateaus.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.86, 0.25))
+				tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.52 * park_scale, "height": 6.5})
+		elif slot_roll > 0.28:
+			if sub_rand < 0.35:
+				cactus_clusters.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.95, 0.08))
+			elif sub_rand < 0.62:
+				succulents.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.85, 0.05))
+			elif sub_rand < 0.85:
+				flower_meadows.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.85, 0.05))
+			else:
+				desert_cacti.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.95, 0.10))
+	elif s_biome == 2: # Mountain Alpine Pine Commons
+		if near_edge and slot_roll > 0.56:
+			if sub_rand < 0.45:
+				pines_detailed.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.9, 0.28))
+				tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.55 * park_scale, "height": 7.0})
+			elif sub_rand < 0.78:
+				birches.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.92, 0.25))
+				tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.45 * park_scale, "height": 6.0})
+			else:
+				snowy_pines.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.88, 0.28))
+				tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.55 * park_scale, "height": 7.0})
+		elif slot_roll > 0.26:
+			if sub_rand < 0.48:
+				flower_meadows.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.85, 0.05))
+			elif sub_rand < 0.80:
+				ferns.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.46, 0.05))
+			else:
+				clovers.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.85, 0.04))
+	else: # Glacier Ice Sculpture & Frost Garden
+		if near_edge and slot_roll > 0.58:
+			if sub_rand < 0.62:
+				crystals.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.85, 0.18))
+				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.95 * park_scale})
+			else:
+				ice_boulders.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.72, 0.22))
+				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.05 * park_scale})
+		elif slot_roll > 0.24:
+			if sub_rand < 0.45:
+				frost_grasses.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.92, 0.04))
+			elif sub_rand < 0.82:
+				snowdrops.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.95, 0.04))
+			else:
+				crystals.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.65, 0.15))
 
 static func _spawn_jungle_slot(
 	cell_hash: float, slot_roll: float, sub_rand: float, clus: float, slope: float,
@@ -1247,7 +1391,8 @@ func destroy_cells_in_radius(
 	face_idx: int,
 	cx: int,
 	cy: int,
-	biome_mgr: RefCounted = null
+	biome_mgr: RefCounted = null,
+	fx_pool: Node = null
 ) -> Array[Dictionary]:
 	var debris: Array[Dictionary] = []
 	var to_destroy: Array[int] = []
@@ -1260,10 +1405,16 @@ func destroy_cells_in_radius(
 		if d <= radius_m:
 			to_destroy.append(int(s_idx))
 
+	var resolved_pool: Node = fx_pool
+	if resolved_pool == null and is_inside_tree():
+		resolved_pool = get_tree().get_first_node_in_group("destruction_fx_pool")
+
+	var fx_left: int = 4
 	for s_idx in to_destroy:
-		var desc: Dictionary = _destroy_slot_internal(s_idx, destruction_mgr, face_idx, cx, cy)
+		var desc: Dictionary = _destroy_slot_internal(s_idx, destruction_mgr, face_idx, cx, cy, resolved_pool if fx_left > 0 else null, impact_pos)
 		if not desc.is_empty():
 			debris.append(desc)
+			fx_left -= 1
 
 	if biome_mgr != null:
 		reground_grass_in_radius(impact_pos, rim_r, biome_mgr)
@@ -1276,7 +1427,8 @@ func destroy_slot_near_point(
 	destruction_mgr: RefCounted,
 	face_idx: int,
 	cx: int,
-	cy: int
+	cy: int,
+	fx_pool: Node = null
 ) -> Dictionary:
 	var best_slot: int = -1
 	var best_d: float = search_rad
@@ -1291,10 +1443,21 @@ func destroy_slot_near_point(
 			best_d = d
 			best_slot = int(s_idx)
 	if best_slot >= 0:
-		return _destroy_slot_internal(best_slot, destruction_mgr, face_idx, cx, cy)
+		var resolved_pool: Node = fx_pool
+		if resolved_pool == null and is_inside_tree():
+			resolved_pool = get_tree().get_first_node_in_group("destruction_fx_pool")
+		return _destroy_slot_internal(best_slot, destruction_mgr, face_idx, cx, cy, resolved_pool, hit_pos)
 	return {}
 
-func _destroy_slot_internal(s_idx: int, destruction_mgr: RefCounted, face_idx: int, cx: int, cy: int) -> Dictionary:
+func _destroy_slot_internal(
+	s_idx: int,
+	destruction_mgr: RefCounted,
+	face_idx: int,
+	cx: int,
+	cy: int,
+	fx_pool: Node = null,
+	impact_pos: Vector3 = Vector3.ZERO
+) -> Dictionary:
 	if not _slot_meta.has(s_idx):
 		return {}
 	var info: Dictionary = _slot_meta[s_idx]
@@ -1323,6 +1486,24 @@ func _destroy_slot_internal(s_idx: int, destruction_mgr: RefCounted, face_idx: i
 
 	if destruction_mgr != null and destruction_mgr.has_method("mark_veg_cell_destroyed"):
 		destruction_mgr.mark_veg_cell_destroyed(face_idx, cx, cy, int(info["gx"]), int(info["gy"]))
+
+	if fx_pool != null and is_instance_valid(fx_pool) and not refs.is_empty():
+		var p_up: Vector3 = pos.normalized() if pos.length_squared() > 1.0 else Vector3.UP
+		var push_d: Vector3 = (pos - impact_pos).slide(p_up).normalized() if impact_pos != Vector3.ZERO else Vector3.ZERO
+		if push_d.length_squared() < 0.05:
+			push_d = (p_up.cross(Vector3.RIGHT)).normalized()
+			if push_d.length_squared() < 0.05:
+				push_d = Vector3.FORWARD
+		if kind == "wood" and fx_pool.has_method("spawn_fallen_tree"):
+			fx_pool.spawn_fallen_tree(pos, p_up, push_d, 1.0)
+			if fx_pool.has_method("spawn_shard_burst"):
+				fx_pool.spawn_shard_burst(pos + p_up * 1.1, p_up, 6, "wood", 12.0, Vector2(0.24, 0.55), 0.7)
+		elif kind == "ice" and fx_pool.has_method("spawn_shard_burst"):
+			fx_pool.spawn_shard_burst(pos + p_up * 0.8, p_up, 8, "ice", 14.0, Vector2(0.26, 0.60), 0.7)
+		elif kind == "rock" and fx_pool.has_method("spawn_shard_burst"):
+			fx_pool.spawn_shard_burst(pos + p_up * 0.5, p_up, 7, "stone", 13.0, Vector2(0.22, 0.52), 0.65)
+		elif fx_pool.has_method("spawn_shard_burst"):
+			fx_pool.spawn_shard_burst(pos + p_up * 0.4, p_up, 4, "wood", 10.0, Vector2(0.18, 0.38), 0.5)
 
 	_slot_meta.erase(s_idx)
 	if refs.is_empty():

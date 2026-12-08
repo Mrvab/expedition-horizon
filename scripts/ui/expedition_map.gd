@@ -16,6 +16,16 @@ var biome_manager: RefCounted
 var is_open: bool = false
 var explored_cells: Dictionary = {} # Vector2i (lat_deg, lon_deg) -> true
 var landmark_pois: Array[Dictionary] = []
+var settlement_pois: Array[Dictionary] = []
+var road_polylines: Array[Dictionary] = []
+var safehouse_marker_dir: Vector3 = Vector3.ZERO
+var safehouse_marker_name: String = "Safe-House"
+
+func set_safehouse_marker(unit_dir: Vector3, label: String = "Safe-House") -> void:
+	safehouse_marker_dir = unit_dir.normalized() if unit_dir.length_squared() > 0.1 else Vector3.ZERO
+	safehouse_marker_name = label
+	if map_viewport_rect:
+		map_viewport_rect.queue_redraw()
 
 # Fallback icons for canonical landmarks & ancient infrastructure relics
 const LANDMARK_ICONS: Dictionary = {
@@ -81,6 +91,8 @@ func reset_for_new_seed(new_biome_mgr: RefCounted) -> void:
 
 func _init_landmarks() -> void:
 	landmark_pois.clear()
+	settlement_pois.clear()
+	road_polylines = []
 	if biome_manager and "PLANET_LANDMARKS" in biome_manager:
 		for l in biome_manager.PLANET_LANDMARKS:
 			var l_name: String = l.get("name", "Landmark")
@@ -92,6 +104,20 @@ func _init_landmarks() -> void:
 				"icon": icon,
 				"discovered": false
 			})
+	if biome_manager and biome_manager.has_method("get_settlement_clusters"):
+		for s in biome_manager.get_settlement_clusters():
+			var is_city: bool = (str(s.get("kind", "village")) == "city")
+			settlement_pois.append({
+				"name": str(s.get("name", "Settlement")),
+				"kind": str(s.get("kind", "village")),
+				"biome_key": str(s.get("biome_key", "")),
+				"dir": (s.get("dir", Vector3.UP) as Vector3).normalized(),
+				"elevation": float(s.get("elevation", 20.0)),
+				"icon": "🏙️" if is_city else "🏘️",
+				"discovered": false,
+			})
+	if biome_manager and "road_network" in biome_manager and biome_manager.road_network != null and biome_manager.road_network.has_method("get_map_polylines"):
+		road_polylines = biome_manager.road_network.get_map_polylines().duplicate()
 
 func _create_map_ui() -> void:
 	var root: Control = Control.new()
@@ -177,8 +203,8 @@ func _create_map_ui() -> void:
 	hb_bot.add_child(spacer2)
 
 	legend_label = Label.new()
-	legend_label.text = "Green: Rainforest | Amber: Canyon | Slate: Alpine | Ice: Glacier | Blue: Ocean/River · [M/ESC] Close"
-	legend_label.add_theme_font_size_override("font_size", 11)
+	legend_label.text = "Green: Jungle | Amber: Canyon | Slate: Alpine | Ice: Glacier | Blue: Water · ◇City ○Village · [M/ESC]"
+	legend_label.add_theme_font_size_override("font_size", 10)
 	legend_label.add_theme_color_override("font_color", Color(0.68, 0.85, 0.78))
 	hb_bot.add_child(legend_label)
 
@@ -249,9 +275,20 @@ func update_exploration() -> void:
 		if poi["discovered"]:
 			discovered_count += 1
 
+	var settlement_disc: int = 0
+	for spoi in settlement_pois:
+		var s_ldir: Vector3 = spoi["dir"]
+		var s_dot: float = clampf(p_dir.dot(s_ldir), -1.0, 1.0)
+		var s_arc: float = planet_r * acos(s_dot)
+		var reveal_r: float = exploration_reveal_radius * (1.45 if spoi["kind"] == "city" else 1.15)
+		if not spoi["discovered"] and s_arc < reveal_r:
+			spoi["discovered"] = true
+		if spoi["discovered"]:
+			settlement_disc += 1
+
 	if is_open:
 		var pct: float = clampf(float(explored_cells.size()) / 1.6, 0.0, 100.0)
-		stats_label.text = "Discovered Landmarks: %d / %d  ·  Global Exploration: %.1f%%" % [discovered_count, landmark_pois.size(), pct]
+		stats_label.text = "Landmarks: %d/%d  ·  Settlements: %d/%d  ·  Explored: %.1f%%" % [discovered_count, landmark_pois.size(), settlement_disc, settlement_pois.size(), pct]
 
 func _get_vehicle_frame() -> Dictionary:
 	var planet_r: float = biome_manager.PLANET_RADIUS if (biome_manager and "PLANET_RADIUS" in biome_manager) else 3000.0
@@ -462,6 +499,39 @@ func _on_draw_map() -> void:
 		map_viewport_rect.draw_string(default_font, n_pt - Vector2(5, -5), "N", HORIZONTAL_ALIGNMENT_CENTER, -1, 13, Color(1.0, 0.35, 0.35))
 		map_viewport_rect.draw_line(center + n_vec * (radar_pixel_radius - 6.0), center + n_vec * (radar_pixel_radius + 4.0), Color(1.0, 0.35, 0.35, 0.9), 2.0)
 
+	# Plot Inter-Biome Highways & Village Feeder Roads on Spherical Radar
+	for rp in road_polylines:
+		var pts: PackedVector3Array = rp.get("points", PackedVector3Array())
+		if pts.size() < 2:
+			continue
+		var is_hwy: bool = (str(rp.get("kind", "feeder")) == "highway")
+		var rim_col: Color = Color(0.05, 0.06, 0.08, 0.72)
+		var core_col: Color = Color(0.95, 0.78, 0.36, 0.88) if is_hwy else Color(0.76, 0.72, 0.58, 0.72)
+		var w_rim: float = 4.2 if is_hwy else 2.6
+		var w_core: float = 2.1 if is_hwy else 1.2
+		var prev_pt: Vector2 = Vector2.ZERO
+		var prev_vis: bool = false
+		for pi in range(pts.size()):
+			var p_dir: Vector3 = pts[pi]
+			var p_dot: float = clampf(v_up.dot(p_dir), -1.0, 1.0)
+			var arc_d: float = planet_r * acos(p_dot)
+			if arc_d > radar_range * 1.02:
+				prev_vis = false
+				continue
+			var raw_p: Vector3 = p_dir - v_up * p_dot
+			var pdx: float = 0.0
+			var pdy: float = 0.0
+			if raw_p.length_squared() > 0.000001:
+				var u_p: Vector3 = raw_p.normalized()
+				pdx = u_p.dot(v_right)
+				pdy = -u_p.dot(v_fwd)
+			var cur_pt: Vector2 = center + Vector2(pdx, pdy) * ((arc_d / radar_range) * radar_pixel_radius)
+			if prev_vis:
+				map_viewport_rect.draw_line(prev_pt, cur_pt, rim_col, w_rim, true)
+				map_viewport_rect.draw_line(prev_pt, cur_pt, core_col, w_core, true)
+			prev_pt = cur_pt
+			prev_vis = true
+
 	# Plot Landmarks on Spherical Radar
 	for poi in landmark_pois:
 		var p_ldir: Vector3 = poi["dir"]
@@ -484,11 +554,69 @@ func _on_draw_map() -> void:
 			if poi["discovered"]:
 				map_viewport_rect.draw_circle(poi_pt, 7.0, Color(1.0, 0.8, 0.2))
 				map_viewport_rect.draw_circle(poi_pt, 4.0, Color(0.1, 0.1, 0.1))
-				map_viewport_rect.draw_string(default_font, poi_pt + Vector2(10, 5), "%s %s" % [poi["icon"], poi["name"]], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.92, 0.65))
+				map_viewport_rect.draw_string(default_font, poi_pt + Vector2(10, 8), "%s %s" % [poi["icon"], poi["name"]], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.92, 0.65))
 			else:
 				map_viewport_rect.draw_circle(poi_pt, 4.5, Color(0.45, 0.72, 0.95, 0.85))
 				map_viewport_rect.draw_arc(poi_pt, 6.5, 0.0, TAU, 16, Color(0.85, 0.95, 1.0, 0.65), 1.0)
-				map_viewport_rect.draw_string(default_font, poi_pt + Vector2(9, 4), "? Uncharted Landmark", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.75, 0.85, 0.95, 0.85))
+				map_viewport_rect.draw_string(default_font, poi_pt + Vector2(9, 7), "? Uncharted Landmark", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.75, 0.85, 0.95, 0.85))
+
+	# Plot City & Village Settlement Clusters on Spherical Radar
+	for spoi in settlement_pois:
+		var s_ldir: Vector3 = spoi["dir"]
+		var s_dot: float = clampf(v_up.dot(s_ldir), -1.0, 1.0)
+		var s_theta: float = acos(s_dot)
+		var s_arc: float = planet_r * s_theta
+		if s_arc <= radar_range:
+			var raw_s: Vector3 = s_ldir - v_up * s_dot
+			var sdx: float = 0.0
+			var sdy: float = 0.0
+			if raw_s.length_squared() > 0.000001:
+				var s_dir: Vector3 = raw_s.normalized()
+				sdx = s_dir.dot(v_right)
+				sdy = -s_dir.dot(v_fwd)
+			var s_pt: Vector2 = center + Vector2(sdx, sdy) * ((s_arc / radar_range) * radar_pixel_radius)
+			var is_city: bool = (spoi["kind"] == "city")
+			var base_col: Color = Color(0.28, 0.95, 0.78) if is_city else Color(1.0, 0.72, 0.34)
+			var sz: float = 7.5 if is_city else 5.5
+			if is_city:
+				var sq := PackedVector2Array([
+					s_pt + Vector2(0, -sz), s_pt + Vector2(sz, 0),
+					s_pt + Vector2(0, sz), s_pt + Vector2(-sz, 0)
+				])
+				map_viewport_rect.draw_colored_polygon(sq, base_col)
+				map_viewport_rect.draw_polyline(PackedVector2Array([sq[0], sq[1], sq[2], sq[3], sq[0]]), Color.WHITE, 1.3)
+			else:
+				map_viewport_rect.draw_circle(s_pt, sz, base_col)
+				map_viewport_rect.draw_arc(s_pt, sz + 1.5, 0.0, TAU, 14, Color(1.0, 0.95, 0.85, 0.85), 1.1)
+			var lbl_str: String = "%s %s" % [spoi["icon"], spoi["name"]] if spoi["discovered"] else "%s %s (%s)" % [spoi["icon"], spoi["name"], "City" if is_city else "Village"]
+			var lbl_pos: Vector2 = s_pt + Vector2(10, -7)
+			var lbl_fs: int = 11 if is_city else 10
+			map_viewport_rect.draw_string(default_font, lbl_pos + Vector2(1, 1), lbl_str, HORIZONTAL_ALIGNMENT_LEFT, -1, lbl_fs, Color(0.02, 0.04, 0.07, 0.9))
+			map_viewport_rect.draw_string(default_font, lbl_pos, lbl_str, HORIZONTAL_ALIGNMENT_LEFT, -1, lbl_fs, Color(0.86, 1.0, 0.94) if is_city else Color(1.0, 0.88, 0.68))
+
+	# Draw Claimed Safe-House Home Beacon
+	if safehouse_marker_dir.length_squared() > 0.5:
+		var sh_dot: float = clampf(v_up.dot(safehouse_marker_dir), -1.0, 1.0)
+		var sh_arc: float = planet_r * acos(sh_dot)
+		var raw_sh: Vector3 = safehouse_marker_dir - v_up * sh_dot
+		var shx: float = 0.0
+		var shy: float = 0.0
+		if raw_sh.length_squared() > 0.000001:
+			var sh_dir: Vector3 = raw_sh.normalized()
+			shx = sh_dir.dot(v_right)
+			shy = -sh_dir.dot(v_fwd)
+		var rad_frac: float = clampf(sh_arc / radar_range, 0.0, 0.96)
+		var sh_pt: Vector2 = center + Vector2(shx, shy) * (rad_frac * radar_pixel_radius)
+		var hp := PackedVector2Array([
+			sh_pt + Vector2(0, -9),
+			sh_pt + Vector2(8, -2),
+			sh_pt + Vector2(6, 7),
+			sh_pt + Vector2(-6, 7),
+			sh_pt + Vector2(-8, -2),
+		])
+		map_viewport_rect.draw_colored_polygon(hp, Color(0.24, 0.96, 0.56))
+		map_viewport_rect.draw_polyline(PackedVector2Array([hp[0], hp[1], hp[2], hp[3], hp[4], hp[0]]), Color.WHITE, 1.5)
+		map_viewport_rect.draw_string(default_font, sh_pt + Vector2(10, 4), "HOME: " + safehouse_marker_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.45, 1.0, 0.70))
 
 	# Draw Player Chevron at Center
 	var tip: Vector2 = center + Vector2(0, -15.0)

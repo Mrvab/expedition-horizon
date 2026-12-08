@@ -92,6 +92,9 @@ var vehicle_target: Node3D = null
 var audio_mgr_ref: Node = null
 
 var ai_state: AIState = AIState.IDLE
+var _siege_cooldown: float = 0.0
+var _los_check_timer: float = 0.0
+var _cached_los_clear: bool = true
 var health: float = 90.0
 var max_health: float = 90.0
 var current_anim_name: String = "Idle"
@@ -360,6 +363,10 @@ func _physics_process(delta: float) -> void:
 
 	var cfg: Dictionary = VARIANT_CONFIGS[variant]
 	var active_target: Node3D = _resolve_active_target()
+	if _siege_cooldown > 0.0:
+		_siege_cooldown = maxf(0.0, _siege_cooldown - delta)
+	if _los_check_timer > 0.0:
+		_los_check_timer = maxf(0.0, _los_check_timer - delta)
 	var dist_to_target: float = INF
 	var dir_to_target: Vector3 = Vector3.ZERO
 	if active_target and is_instance_valid(active_target):
@@ -477,12 +484,95 @@ func _physics_process(delta: float) -> void:
 
 	velocity = v_tang + planet_up * v_radial
 	move_and_slide()
+	if ai_state in [AIState.CHASE, AIState.ATTACK] and _siege_cooldown <= 0.0:
+		_check_barricade_siege(delta, cfg)
 	_clamp_to_terrain(planet_r, has_terrain_query)
 	_update_locomotion_animation(v_tang.length(), cfg)
+
+func _check_barricade_siege(_delta: float, cfg: Dictionary) -> void:
+	if _siege_cooldown > 0.0 or not is_inside_tree():
+		return
+	var target_mod = null
+	var hit_point: Vector3 = global_position
+	var hit_dir: Vector3 = (-global_transform.basis.z).normalized()
+	for idx in range(get_slide_collision_count()):
+		var col := get_slide_collision(idx)
+		if col == null:
+			continue
+		var collider := col.get_collider()
+		if collider != null and collider.has_meta("buildable_module_ref"):
+			var cand = collider.get_meta("buildable_module_ref")
+			if cand != null and is_instance_valid(cand) and not bool(cand.get("is_broken")):
+				target_mod = cand
+				hit_point = col.get_position()
+				break
+
+	if target_mod == null:
+		var space := get_world_3d().direct_space_state
+		if space != null:
+			var up_n: Vector3 = global_position.normalized()
+			var eye_p: Vector3 = global_position + up_n * 0.78
+			var fwd_d: Vector3 = (-global_transform.basis.z - up_n * (-global_transform.basis.z).dot(up_n)).normalized()
+			if fwd_d.length_squared() > 0.1:
+				var q := PhysicsRayQueryParameters3D.create(eye_p, eye_p + fwd_d * 1.65, 1)
+				q.exclude = [get_rid()]
+				var r_hit := space.intersect_ray(q)
+				if not r_hit.is_empty():
+					var rc = r_hit.get("collider")
+					if rc != null and rc.has_meta("buildable_module_ref"):
+						var cand2 = rc.get_meta("buildable_module_ref")
+						if cand2 != null and is_instance_valid(cand2) and not bool(cand2.get("is_broken")):
+							target_mod = cand2
+							hit_point = r_hit.get("position", eye_p)
+
+	if target_mod == null:
+		return
+
+	if target_mod.has_method("get_thorns_damage"):
+		var thorns: float = float(target_mod.get_thorns_damage())
+		if thorns > 0.0:
+			_siege_cooldown = 0.85
+			apply_hit(thorns, -hit_dir * 6.0, false, false)
+
+	if target_mod.has_method("is_blocking_entry") and bool(target_mod.is_blocking_entry()):
+		_siege_cooldown = maxf(_siege_cooldown, float(cfg.get("attack_cooldown", 1.15)))
+		if target_mod.has_method("apply_damage"):
+			target_mod.apply_damage(float(cfg.get("attack_damage", 16.0)), "zombie", hit_point)
+
+func _is_target_hidden_behind_walls(target: Node3D) -> bool:
+	if target == null or not is_instance_valid(target) or not is_inside_tree():
+		return false
+	var dist_m: float = global_position.distance_to(target.global_position)
+	if dist_m <= 8.5:
+		return false
+	if _los_check_timer > 0.0:
+		return not _cached_los_clear
+	_los_check_timer = 0.35
+	var ws_n = target.get("world_streamer_ref")
+	var sm = ws_n.get("settlement_manager") if (ws_n and is_instance_valid(ws_n)) else null
+	if sm == null or not sm.is_point_inside_building_interior(target.global_position + target.global_position.normalized() * 0.9, 0.25):
+		_cached_los_clear = true
+		return false
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		_cached_los_clear = true
+		return false
+	var z_eye: Vector3 = global_position + global_position.normalized() * 1.45
+	var t_chest: Vector3 = target.global_position + target.global_position.normalized() * 1.15
+	var q := PhysicsRayQueryParameters3D.create(z_eye, t_chest, 1)
+	var excludes: Array[RID] = [get_rid()]
+	if target is CollisionObject3D:
+		excludes.append((target as CollisionObject3D).get_rid())
+	q.exclude = excludes
+	var hit := space.intersect_ray(q)
+	_cached_los_clear = hit.is_empty()
+	return not _cached_los_clear
 
 func _resolve_active_target() -> Node3D:
 	if target_node and is_instance_valid(target_node):
 		if target_node.get("is_active_on_foot") == true:
+			if (ai_state == AIState.IDLE or ai_state == AIState.WANDER) and _is_target_hidden_behind_walls(target_node):
+				return null
 			return target_node
 	if vehicle_target and is_instance_valid(vehicle_target):
 		return vehicle_target

@@ -2,25 +2,71 @@ class_name PerformanceMonitor
 extends Node
 
 ## PerformanceMonitor
-## Lightweight real-time frame telemetry hook.
-## Monitors process frame delta and warns whenever a frame exceeds 25ms (> 0.025s, drop below 40 FPS).
-## Reports TIME_FPS, TIME_PROCESS, TIME_PHYSICS_PROCESS, and OBJECT_NODE_COUNT with exact timestamp and position.
+## Lightweight real-time frame telemetry hook and Iris Xe adaptive destruction budget guard.
+## Monitors rolling 30-frame delta and exposes adaptive scaling factors for
+## DestructionFXPool (max RigidBody3D slots, shard burst multiplier) and
+## cascading building collapse cadence so frame rate remains smooth (~60 FPS).
+
+const WINDOW_SIZE: int = 30
 
 var target_vehicle: Node3D = null
 var spike_count: int = 0
 var total_monitored_frames: int = 0
 var last_warning_time: float = -1.0
-var warning_cooldown: float = 0.1 # Throttle continuous spam to at most 1 warning per 100ms
+var warning_cooldown: float = 0.1
+
+var _frame_window: PackedFloat32Array = PackedFloat32Array()
+var _window_cursor: int = 0
+var _window_filled: int = 0
+var rolling_avg_ms: float = 10.0
+
+func _ready() -> void:
+	_frame_window.resize(WINDOW_SIZE)
+	_frame_window.fill(12.0)
 
 func set_target_vehicle(v: Node3D) -> void:
 	target_vehicle = v
+
+func get_rolling_avg_ms() -> float:
+	return rolling_avg_ms
+
+func get_destruction_budget_scale() -> float:
+	if rolling_avg_ms <= 14.5:
+		return 1.0
+	if rolling_avg_ms <= 18.5:
+		return 0.65
+	return 0.35
+
+func get_max_active_rigids() -> int:
+	if rolling_avg_ms <= 14.5:
+		return 14
+	if rolling_avg_ms <= 18.5:
+		return 9
+	return 5
+
+func get_collapse_pieces_per_tick() -> int:
+	if rolling_avg_ms <= 14.5:
+		return 3
+	if rolling_avg_ms <= 18.5:
+		return 2
+	return 1
 
 func _process(delta: float) -> void:
 	total_monitored_frames += 1
 
 	# Skip initial engine boot/warmup frames (scene startup & shader warmup)
-	if total_monitored_frames <= 2:
+	if total_monitored_frames <= 3:
 		return
+
+	var dt_ms: float = clampf(delta * 1000.0, 1.0, 200.0)
+	_frame_window[_window_cursor] = dt_ms
+	_window_cursor = (_window_cursor + 1) % WINDOW_SIZE
+	_window_filled = mini(_window_filled + 1, WINDOW_SIZE)
+
+	var sum_ms: float = 0.0
+	for i in range(_window_filled):
+		sum_ms += _frame_window[i]
+	rolling_avg_ms = sum_ms / float(maxi(1, _window_filled))
 
 	if delta > 0.025:
 		spike_count += 1
@@ -32,7 +78,7 @@ func _process(delta: float) -> void:
 			var time_proc: float = Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
 			var time_phys: float = Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
 			var node_count: int = int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
-			
+
 			var pos_str: String = "N/A"
 			if target_vehicle and is_instance_valid(target_vehicle):
 				var p: Vector3 = target_vehicle.global_position

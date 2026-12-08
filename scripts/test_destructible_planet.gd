@@ -198,7 +198,7 @@ func _init() -> void:
 		await process_frame
 		if not saw_blast_decal:
 			for ch_wfx in wfx.get_children():
-				if ch_wfx.name == "BlastCrackDecal":
+				if ch_wfx.name.begins_with("BlastCrackDecal") and (ch_wfx as Node3D).visible:
 					saw_blast_decal = true
 					break
 

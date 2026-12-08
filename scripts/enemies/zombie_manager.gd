@@ -23,6 +23,7 @@ var day_night: Node = null
 var audio_manager: Node = null
 var hud: Node = null
 var vehicle_camera: Node = null
+var world_streamer_ref: Node = null
 var is_on_foot: bool = true
 
 var zombies: Array[ZombieCharacterClass] = []
@@ -67,6 +68,9 @@ func set_active_vehicle(veh: Node3D) -> void:
 	for z in zombies:
 		if is_instance_valid(z):
 			z.vehicle_target = veh
+
+func set_world_streamer(ws: Node) -> void:
+	world_streamer_ref = ws
 
 func set_control_mode(on_foot: bool) -> void:
 	is_on_foot = on_foot
@@ -225,6 +229,19 @@ func apply_projectile_hit(
 		"damage": final_dmg,
 	}
 
+func clear_safehouse_perimeter(center_pos: Vector3, radius_m: float = 42.0) -> int:
+	var cleared: int = 0
+	for i in range(zombies.size() - 1, -1, -1):
+		var z := zombies[i]
+		if not is_instance_valid(z):
+			zombies.remove_at(i)
+			continue
+		if z.global_position.distance_to(center_pos) <= radius_m:
+			zombies.remove_at(i)
+			z.queue_free()
+			cleared += 1
+	return cleared
+
 func apply_explosion_damage(
 	impact_pos: Vector3,
 	blast_radius: float,
@@ -336,6 +353,16 @@ func _try_spawn_around_focus(focus_pos: Vector3, variant: ZombieCharacterClass.Z
 			continue
 		if active_vehicle and is_instance_valid(active_vehicle) and world_pos.distance_to(active_vehicle.global_position) < 24.0:
 			continue
+		if world_streamer_ref and is_instance_valid(world_streamer_ref) and world_streamer_ref.get("settlement_manager") != null:
+			var sm_z = world_streamer_ref.settlement_manager
+			if sm_z.is_point_inside_building_footprint(world_pos, 2.2):
+				continue
+			if sm_z.get("base_build_mgr_ref") != null and is_instance_valid(sm_z.base_build_mgr_ref):
+				var sh_info: Dictionary = sm_z.base_build_mgr_ref.get_claimed_safehouse_spawn()
+				if bool(sh_info.get("valid", false)):
+					var sh_pos: Vector3 = sh_info.get("pos", Vector3.ZERO)
+					if world_pos.distance_to(sh_pos) < 22.0:
+						continue
 		var face_dir: Vector3 = (focus_pos - world_pos).slide(cand_dir).normalized()
 		spawn_zombie_at(variant, world_pos, face_dir)
 		return true

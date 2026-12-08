@@ -38,6 +38,7 @@ var orbit_reset_timer: float = 0.0
 var character_cam_dir: Vector3 = Vector3.FORWARD
 var character_cam_pitch: float = 0.22
 var character_cam_wide: bool = false
+var character_cam_stage: int = 0 # 0: Close 3rd, 1: Wide 3rd, 2: 1st-Person Interior
 var smoothed_char_height_off: float = 1.32
 var recoil_pitch_offset: float = 0.0
 var is_ui_modal_open: bool = false
@@ -113,6 +114,8 @@ func set_target(vehicle: Node3D) -> void:
 	if target_vehicle and is_instance_valid(target_vehicle):
 		if target_vehicle.has_method("set_sniper_first_person_hidden"):
 			target_vehicle.set_sniper_first_person_hidden(false)
+		if target_vehicle.has_method("set_first_person_interior_hidden"):
+			target_vehicle.set_first_person_interior_hidden(false)
 		if target_vehicle.has_signal("vehicle_landed") and target_vehicle.vehicle_landed.is_connected(on_vehicle_landed):
 			target_vehicle.vehicle_landed.disconnect(on_vehicle_landed)
 
@@ -180,7 +183,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	# Camera view toggle (C key): CHASE -> HOOD -> COCKPIT -> CHASE (or Close/Wide on foot)
 	if Input.is_action_just_pressed("camera_toggle"):
 		if target_vehicle and target_vehicle.get("is_player_character"):
-			character_cam_wide = not character_cam_wide
+			character_cam_stage = (character_cam_stage + 1) % 3
+			character_cam_wide = (character_cam_stage == 1)
 			current_mode = CameraMode.CHASE
 			return
 		if current_mode == CameraMode.CHASE:
@@ -505,7 +509,14 @@ func _process_character_camera(delta: float) -> void:
 	var ads_shoulder: float = float(w_cfg.get("ads_shoulder_shift", 0.40))
 	var ads_fov: float = float(w_cfg.get("ads_fov", 42.0))
 
-	var target_h_off: float = (0.98 if is_low_pose else ads_h) if is_aiming else (0.88 if is_low_pose else 1.48)
+	var inside_bldg: bool = false
+	if target_vehicle != null and target_vehicle.get("world_streamer_ref") != null:
+		var ws_c = target_vehicle.world_streamer_ref
+		if ws_c != null and ws_c.get("settlement_manager") != null:
+			inside_bldg = ws_c.settlement_manager.is_point_inside_building_interior(target_vehicle.global_position + planet_up * 0.9, 0.35)
+	var is_fp_interior: bool = (character_cam_stage == 2) and (not is_sniper_scope)
+
+	var target_h_off: float = (1.02 if is_low_pose else 1.56) if is_fp_interior else ((0.98 if is_low_pose else ads_h) if is_aiming else (0.88 if is_low_pose else 1.48))
 	smoothed_char_height_off = lerpf(smoothed_char_height_off, target_h_off, 1.0 - exp(-12.0 * delta))
 
 	if landing_impulse > 0.001:
@@ -513,15 +524,18 @@ func _process_character_camera(delta: float) -> void:
 	var land_dip: float = landing_impulse * 0.24
 
 	var right_tan: Vector3 = cam_dir.cross(planet_up).normalized()
-	var base_dist: float = 1.05 if is_sniper_scope else (ads_dist if is_aiming else (5.4 if character_cam_wide else 3.8))
-	var shoulder_shift: float = 0.0 if is_sniper_scope else (ads_shoulder if is_aiming else 0.70)
-	var eff_pitch: float = clampf(character_cam_pitch - recoil_pitch_offset, -0.45, 0.72)
+	var base_dist: float = 0.0 if is_fp_interior else (1.05 if is_sniper_scope else (ads_dist if is_aiming else (5.4 if character_cam_wide else 3.8)))
+	var shoulder_shift: float = 0.0 if (is_sniper_scope or is_fp_interior) else (ads_shoulder if is_aiming else 0.70)
+	if inside_bldg and not is_fp_interior and not is_sniper_scope:
+		base_dist = minf(base_dist, 1.85 if not character_cam_wide else 2.25)
+		shoulder_shift = minf(shoulder_shift, 0.36)
+	var eff_pitch: float = clampf(character_cam_pitch - recoil_pitch_offset, -0.82 if is_fp_interior else -0.45, 0.82 if is_fp_interior else 0.72)
 	var view_dir: Vector3 = (cam_dir * cos(eff_pitch) - planet_up * sin(eff_pitch)).normalized()
 	var pivot: Vector3 = v_pos + planet_up * (smoothed_char_height_off - land_dip * 0.5) + right_tan * shoulder_shift
 	var desired_cam_pos: Vector3 = pivot - view_dir * base_dist
 
 	# Spring-arm collision guard against structures/vehicles/terrain
-	if is_inside_tree() and not is_sniper_scope:
+	if is_inside_tree() and not is_sniper_scope and not is_fp_interior:
 		var world := get_world_3d()
 		if world and world.direct_space_state:
 			var q := PhysicsRayQueryParameters3D.create(pivot, desired_cam_pos, 1)
@@ -566,6 +580,8 @@ func _process_character_camera(delta: float) -> void:
 
 	if target_vehicle.has_method("set_sniper_first_person_hidden"):
 		target_vehicle.set_sniper_first_person_hidden(is_sniper_scope and camera.fov < 36.0)
+	if target_vehicle.has_method("set_first_person_interior_hidden"):
+		target_vehicle.set_first_person_interior_hidden(character_cam_stage == 2 and not is_sniper_scope)
 
 func _process_hood_camera(delta: float) -> void:
 	if not target_vehicle or not is_instance_valid(target_vehicle):

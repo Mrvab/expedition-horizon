@@ -81,6 +81,13 @@ var _dirty_tex_tiles: Dictionary = {} # Vector4i(face, cx, cy, sx*8 + sy) -> tru
 var _dirty_mesh_tiles: Dictionary = {} # Vector4i(face, cx, cy, sx*8 + sy) -> true
 var _dirty_col_tiles: Dictionary = {} # Vector4i(face, cx, cy, sx*8 + sy) -> true
 var _dirty_macro_chunks: Dictionary = {} # Vector3i(face, cx, cy) -> true
+var _settlement_buildings: Dictionary = {} # building_id: String -> {"collapsed": bool, "broken": Dictionary}
+var _settlement_dirty: bool = false
+
+var _building_pad_cores: Dictionary = {} # building_id: String -> {"dir": Vector3, "inner_r": float, "outer_r": float, "min_dot": float}
+var _building_mods: Dictionary = {} # mod_id: String -> Dictionary
+var _claimed_safehouse: Dictionary = {}
+var _mods_dirty: bool = false
 
 var _landmark_cores: Array[Dictionary] = []
 
@@ -183,6 +190,48 @@ static func uv_to_tile_coords(u: float, v: float) -> Dictionary:
 		"sy": ty % SUBTILES_PER_CHUNK,
 	}
 
+func register_building_pad(
+	building_id: String,
+	unit_dir: Vector3,
+	half_extents_or_r = 3.0,
+	right_vec: Vector3 = Vector3.ZERO,
+	fwd_vec: Vector3 = Vector3.ZERO,
+	outer_margin_m: float = 0.65
+) -> void:
+	if building_id.is_empty():
+		return
+	var u_dir: Vector3 = unit_dir.normalized()
+	var hx: float = 3.0
+	var hz: float = 3.0
+	var use_obb: bool = false
+	if half_extents_or_r is Vector2:
+		hx = maxf(1.0, (half_extents_or_r as Vector2).x)
+		hz = maxf(1.0, (half_extents_or_r as Vector2).y)
+		use_obb = (right_vec.length_squared() > 0.5 and fwd_vec.length_squared() > 0.5)
+	else:
+		var r_val: float = maxf(1.5, float(half_extents_or_r))
+		hx = r_val
+		hz = r_val
+	var max_r: float = sqrt(hx * hx + hz * hz) + outer_margin_m
+	_building_pad_cores[building_id] = {
+		"dir": u_dir,
+		"use_obb": use_obb,
+		"right": right_vec.normalized() if use_obb else Vector3.RIGHT,
+		"fwd": fwd_vec.normalized() if use_obb else Vector3.FORWARD,
+		"hx": hx,
+		"hz": hz,
+		"outer_margin": outer_margin_m,
+		"inner_r": hx,
+		"outer_r": max_r,
+		"min_dot": cos((max_r + 4.0) / PLANET_RADIUS),
+	}
+
+func unregister_building_pad(building_id: String) -> void:
+	_building_pad_cores.erase(building_id)
+
+func clear_building_pads() -> void:
+	_building_pad_cores.clear()
+
 func _landmark_protection_weight(unit_dir: Vector3) -> float:
 	var min_w: float = 1.0
 	for core in _landmark_cores:
@@ -199,6 +248,33 @@ func _landmark_protection_weight(unit_dir: Vector3) -> float:
 			var t: float = clampf((dist_m - inner_r) / maxf(0.01, outer_r - inner_r), 0.0, 1.0)
 			var st: float = t * t * (3.0 - 2.0 * t)
 			min_w = minf(min_w, st)
+	for core in _building_pad_cores.values():
+		var c_dir: Vector3 = core["dir"]
+		var d_dot: float = unit_dir.dot(c_dir)
+		if d_dot < float(core["min_dot"]):
+			continue
+		if bool(core.get("use_obb", false)):
+			var rel_m: Vector3 = (unit_dir - c_dir) * PLANET_RADIUS
+			var dx: float = maxf(0.0, absf(rel_m.dot(core["right"])) - float(core["hx"]))
+			var dz: float = maxf(0.0, absf(rel_m.dot(core["fwd"])) - float(core["hz"]))
+			var box_d: float = sqrt(dx * dx + dz * dz)
+			if box_d <= 0.0:
+				return 0.0
+			var om: float = float(core["outer_margin"])
+			if box_d < om:
+				var t_b: float = clampf(box_d / maxf(0.01, om), 0.0, 1.0)
+				var st_b: float = t_b * t_b * (3.0 - 2.0 * t_b)
+				min_w = minf(min_w, st_b)
+		else:
+			var dist_m: float = acos(clampf(d_dot, -1.0, 1.0)) * PLANET_RADIUS
+			var inner_r: float = float(core["inner_r"])
+			var outer_r: float = float(core["outer_r"])
+			if dist_m <= inner_r:
+				return 0.0
+			if dist_m < outer_r:
+				var t: float = clampf((dist_m - inner_r) / maxf(0.01, outer_r - inner_r), 0.0, 1.0)
+				var st: float = t * t * (3.0 - 2.0 * t)
+				min_w = minf(min_w, st)
 	return min_w
 
 static func sample_tile_height_delta_bilinear(height_delta: PackedFloat32Array, local_u: float, local_v: float) -> float:
@@ -466,6 +542,12 @@ func stamp_crater(
 		if center_dir.distance_to(l_dir) * PLANET_RADIUS <= outer_r + float(core["outer_r"]) + 4.0:
 			check_landmarks = true
 			break
+	if not check_landmarks:
+		for core in _building_pad_cores.values():
+			var l_dir: Vector3 = core["dir"]
+			if center_dir.distance_to(l_dir) * PLANET_RADIUS <= outer_r + float(core["outer_r"]) + 4.0:
+				check_landmarks = true
+				break
 
 	_mutex.lock()
 	for tk in candidates:
@@ -1003,13 +1085,132 @@ func get_stats() -> Dictionary:
 	for rec in _chunks.values():
 		tile_cnt += rec.subtiles.size()
 		max_d = maxf(max_d, rec.max_abs_delta)
+	var b_cnt: int = _settlement_buildings.size()
+	var collapsed_cnt: int = 0
+	for b_rec in _settlement_buildings.values():
+		if bool((b_rec as Dictionary).get("collapsed", false)):
+			collapsed_cnt += 1
 	_mutex.unlock()
 	return {
 		"modified_chunks": chunk_cnt,
 		"modified_subtiles": tile_cnt,
 		"max_abs_delta": max_d,
 		"world_seed": world_seed,
+		"modified_buildings": b_cnt,
+		"collapsed_buildings": collapsed_cnt,
 	}
+
+func mark_building_piece_broken(building_id: String, piece_idx: int) -> void:
+	if building_id == "" or piece_idx < 0:
+		return
+	_mutex.lock()
+	if not _settlement_buildings.has(building_id):
+		_settlement_buildings[building_id] = {"collapsed": false, "broken": {}, "hp_ratio": -1.0, "glass_broken": false}
+	var rec: Dictionary = _settlement_buildings[building_id]
+	var brk: Dictionary = rec["broken"]
+	if not brk.has(piece_idx):
+		brk[piece_idx] = true
+		_settlement_dirty = true
+	_mutex.unlock()
+
+func mark_building_damage_state(building_id: String, hp_ratio: float, glass_broken: bool) -> void:
+	if building_id == "":
+		return
+	_mutex.lock()
+	if not _settlement_buildings.has(building_id):
+		_settlement_buildings[building_id] = {"collapsed": false, "broken": {}, "hp_ratio": hp_ratio, "glass_broken": glass_broken}
+	else:
+		var rec: Dictionary = _settlement_buildings[building_id]
+		rec["hp_ratio"] = hp_ratio
+		rec["glass_broken"] = glass_broken or bool(rec.get("glass_broken", false))
+	_settlement_dirty = true
+	_mutex.unlock()
+
+func mark_building_collapsed(building_id: String) -> void:
+	if building_id == "":
+		return
+	_mutex.lock()
+	if not _settlement_buildings.has(building_id):
+		_settlement_buildings[building_id] = {"collapsed": true, "broken": {}, "hp_ratio": 0.0, "glass_broken": true}
+	else:
+		var rec: Dictionary = _settlement_buildings[building_id]
+		rec["collapsed"] = true
+		rec["hp_ratio"] = 0.0
+		rec["glass_broken"] = true
+	_settlement_dirty = true
+	_mutex.unlock()
+	unregister_building_pad(building_id)
+
+func get_building_destruction_state(building_id: String) -> Dictionary:
+	if building_id == "":
+		return {}
+	_mutex.lock()
+	if not _settlement_buildings.has(building_id):
+		_mutex.unlock()
+		return {}
+	var rec: Dictionary = _settlement_buildings[building_id]
+	var out := {
+		"collapsed": bool(rec.get("collapsed", false)),
+		"broken_indices": (rec.get("broken", {}) as Dictionary).keys().duplicate(),
+		"hp_ratio": float(rec.get("hp_ratio", -1.0)),
+		"glass_broken": bool(rec.get("glass_broken", false)),
+	}
+	_mutex.unlock()
+	return out
+
+func upsert_building_mod(mod_data: Dictionary) -> void:
+	var mid: String = str(mod_data.get("mod_id", ""))
+	if mid.is_empty():
+		return
+	_mutex.lock()
+	_building_mods[mid] = mod_data.duplicate(true)
+	_mods_dirty = true
+	_mutex.unlock()
+
+func remove_building_mod(mod_id: String) -> void:
+	if mod_id.is_empty():
+		return
+	_mutex.lock()
+	if _building_mods.erase(mod_id):
+		_mods_dirty = true
+	_mutex.unlock()
+
+func get_building_mods_for_building(building_id: String) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	_mutex.lock()
+	for mid in _building_mods.keys():
+		var rec: Dictionary = _building_mods[mid]
+		if str(rec.get("building_id", "")) == building_id:
+			out.append(rec.duplicate(true))
+	_mutex.unlock()
+	return out
+
+func get_all_building_mods() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	_mutex.lock()
+	for mid in _building_mods.keys():
+		out.append((_building_mods[mid] as Dictionary).duplicate(true))
+	_mutex.unlock()
+	return out
+
+func set_claimed_safehouse(info: Dictionary) -> void:
+	_mutex.lock()
+	_claimed_safehouse = info.duplicate(true)
+	_mods_dirty = true
+	_mutex.unlock()
+
+func get_claimed_safehouse() -> Dictionary:
+	_mutex.lock()
+	var out: Dictionary = _claimed_safehouse.duplicate(true)
+	_mutex.unlock()
+	return out
+
+func clear_claimed_safehouse() -> void:
+	_mutex.lock()
+	if not _claimed_safehouse.is_empty():
+		_claimed_safehouse.clear()
+		_mods_dirty = true
+	_mutex.unlock()
 
 # ==============================================================================
 # DISK PERSISTENCE (ZSTD-COMPRESSED SPARSE SECTOR BINARIES IN user://planet_save/)
@@ -1017,6 +1218,12 @@ func get_stats() -> Dictionary:
 
 func _meta_path() -> String:
 	return save_dir.path_join("meta.json")
+
+func _settlement_file_path(seed_val: int) -> String:
+	return save_dir.path_join("settlements_%d.bin" % seed_val)
+
+func _settlement_mods_file_path(seed_val: int) -> String:
+	return save_dir.path_join("settlement_mods_%d.bin" % seed_val)
 
 func _chunk_file_name(seed_val: int, f_idx: int, cx: int, cy: int) -> String:
 	return "chunk_%d_%d_%d_%d.bin" % [seed_val, f_idx, cx, cy]
@@ -1051,6 +1258,11 @@ func load_world_state() -> int:
 	_dirty_mesh_tiles.clear()
 	_dirty_col_tiles.clear()
 	_dirty_macro_chunks.clear()
+	_settlement_buildings.clear()
+	_settlement_dirty = false
+	_building_mods.clear()
+	_claimed_safehouse.clear()
+	_mods_dirty = false
 
 	if DirAccess.dir_exists_absolute(save_dir):
 		var meta_p := _meta_path()
@@ -1072,8 +1284,179 @@ func load_world_state() -> int:
 					_load_chunk_file_locked(save_dir.path_join(fname))
 				fname = da.get_next()
 			da.list_dir_end()
+		_load_settlement_file_locked(_settlement_file_path(world_seed))
+		_load_settlement_mods_file_locked(_settlement_mods_file_path(world_seed))
 	_mutex.unlock()
 	return world_seed
+
+func _load_settlement_file_locked(path: String) -> void:
+	if not FileAccess.file_exists(path):
+		return
+	var f := FileAccess.open_compressed(path, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+	if not f:
+		return
+	var magic: int = f.get_32()
+	var ver: int = f.get_16()
+	if magic != 0x45485342 or (ver != 1 and ver != 2): # "EHSB"
+		f.close()
+		return
+	var b_count: int = f.get_32()
+	for _i in range(b_count):
+		var id_len: int = f.get_16()
+		var id_buf: PackedByteArray = f.get_buffer(id_len)
+		var bid: String = id_buf.get_string_from_utf8()
+		var collapsed_flag: bool = (f.get_8() != 0)
+		var hp_ratio: float = 0.0 if collapsed_flag else -1.0
+		var glass_broken: bool = collapsed_flag
+		if ver >= 2:
+			hp_ratio = float(f.get_float())
+			glass_broken = (f.get_8() != 0)
+		var p_cnt: int = f.get_16()
+		var brk_dict: Dictionary = {}
+		for _j in range(p_cnt):
+			brk_dict[int(f.get_16())] = true
+		_settlement_buildings[bid] = {
+			"collapsed": collapsed_flag,
+			"broken": brk_dict,
+			"hp_ratio": hp_ratio,
+			"glass_broken": glass_broken,
+		}
+	f.close()
+
+func _write_settlement_file(seed_val: int, snapshot: Dictionary) -> void:
+	if _ensure_save_dir() != OK:
+		return
+	var f := FileAccess.open_compressed(_settlement_file_path(seed_val), FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+	if not f:
+		return
+	f.store_32(0x45485342) # "EHSB"
+	f.store_16(2)
+	f.store_32(snapshot.size())
+	for bid in snapshot.keys():
+		var id_bytes: PackedByteArray = str(bid).to_utf8_buffer()
+		f.store_16(id_bytes.size())
+		f.store_buffer(id_bytes)
+		var rec: Dictionary = snapshot[bid]
+		f.store_8(1 if bool(rec.get("collapsed", false)) else 0)
+		f.store_float(float(rec.get("hp_ratio", -1.0)))
+		f.store_8(1 if bool(rec.get("glass_broken", false)) else 0)
+		var brk_arr: Array = rec.get("broken_arr", [])
+		f.store_16(brk_arr.size())
+		for pidx in brk_arr:
+			f.store_16(int(pidx))
+	f.close()
+
+static func _store_vec3_double(f: FileAccess, v: Vector3) -> void:
+	f.store_double(v.x)
+	f.store_double(v.y)
+	f.store_double(v.z)
+
+static func _get_vec3_double(f: FileAccess) -> Vector3:
+	var x: float = float(f.get_double())
+	var y: float = float(f.get_double())
+	var z: float = float(f.get_double())
+	return Vector3(x, y, z)
+
+func _load_settlement_mods_file_locked(path: String) -> void:
+	if not FileAccess.file_exists(path):
+		return
+	var f := FileAccess.open_compressed(path, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+	if not f:
+		return
+	var magic: int = f.get_32()
+	var ver: int = f.get_16()
+	if magic != 0x4548424D or ver != 1: # "EHBM"
+		f.close()
+		return
+	var has_claim: bool = (f.get_8() != 0)
+	if has_claim:
+		var bid_len: int = f.get_16()
+		var c_bid: String = f.get_buffer(bid_len).get_string_from_utf8()
+		var cid_len: int = f.get_16()
+		var c_cid: String = f.get_buffer(cid_len).get_string_from_utf8()
+		var c_pos: Vector3 = _get_vec3_double(f)
+		var c_dir: Vector3 = _get_vec3_double(f)
+		_claimed_safehouse = {
+			"building_id": c_bid,
+			"cluster_id": c_cid,
+			"pos": c_pos,
+			"dir": c_dir,
+		}
+	var count: int = f.get_32()
+	for _i in range(count):
+		var mid_len: int = f.get_16()
+		var mid: String = f.get_buffer(mid_len).get_string_from_utf8()
+		var type_len: int = f.get_16()
+		var mtype: String = f.get_buffer(type_len).get_string_from_utf8()
+		var bid_len: int = f.get_16()
+		var bid: String = f.get_buffer(bid_len).get_string_from_utf8()
+		var cid_len: int = f.get_16()
+		var cid: String = f.get_buffer(cid_len).get_string_from_utf8()
+		var sock_idx: int = int(f.get_32())
+		if sock_idx > 2147483647:
+			sock_idx -= 4294967296
+		var hp: float = float(f.get_float())
+		var max_hp: float = float(f.get_float())
+		var yaw_deg: float = float(f.get_float())
+		var flags: int = f.get_8()
+		var m_pos: Vector3 = _get_vec3_double(f)
+		var m_norm: Vector3 = _get_vec3_double(f)
+		var m_fwd: Vector3 = _get_vec3_double(f)
+		_building_mods[mid] = {
+			"mod_id": mid,
+			"mod_type": mtype,
+			"building_id": bid,
+			"cluster_id": cid,
+			"socket_idx": sock_idx,
+			"hp": hp,
+			"max_hp": max_hp,
+			"yaw_deg": yaw_deg,
+			"is_open": (flags & 1) != 0,
+			"is_locked": (flags & 2) != 0,
+			"pos": m_pos,
+			"normal": m_norm,
+			"forward": m_fwd,
+		}
+	f.close()
+
+func _write_settlement_mods_file(seed_val: int, claim_snap: Dictionary, mods_arr: Array[Dictionary]) -> void:
+	if _ensure_save_dir() != OK:
+		return
+	var f := FileAccess.open_compressed(_settlement_mods_file_path(seed_val), FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+	if not f:
+		return
+	f.store_32(0x4548424D) # "EHBM"
+	f.store_16(1)
+	var has_claim: bool = not claim_snap.is_empty() and not str(claim_snap.get("building_id", "")).is_empty()
+	f.store_8(1 if has_claim else 0)
+	if has_claim:
+		var bid_bytes: PackedByteArray = str(claim_snap.get("building_id", "")).to_utf8_buffer()
+		f.store_16(bid_bytes.size())
+		f.store_buffer(bid_bytes)
+		var cid_bytes: PackedByteArray = str(claim_snap.get("cluster_id", "")).to_utf8_buffer()
+		f.store_16(cid_bytes.size())
+		f.store_buffer(cid_bytes)
+		var c_pos: Vector3 = claim_snap.get("pos", Vector3.ZERO) if claim_snap.get("pos") is Vector3 else Vector3.ZERO
+		var c_dir: Vector3 = claim_snap.get("dir", Vector3.UP) if claim_snap.get("dir") is Vector3 else Vector3.UP
+		_store_vec3_double(f, c_pos)
+		_store_vec3_double(f, c_dir)
+	f.store_32(mods_arr.size())
+	for rec in mods_arr:
+		for key_name in ["mod_id", "mod_type", "building_id", "cluster_id"]:
+			var bytes: PackedByteArray = str(rec.get(key_name, "")).to_utf8_buffer()
+			f.store_16(bytes.size())
+			f.store_buffer(bytes)
+		var sidx: int = int(rec.get("socket_idx", -1))
+		f.store_32(sidx if sidx >= 0 else (4294967296 + sidx))
+		f.store_float(float(rec.get("hp", 100.0)))
+		f.store_float(float(rec.get("max_hp", 100.0)))
+		f.store_float(float(rec.get("yaw_deg", 0.0)))
+		var flags: int = (1 if bool(rec.get("is_open", false)) else 0) | (2 if bool(rec.get("is_locked", false)) else 0)
+		f.store_8(flags)
+		_store_vec3_double(f, rec.get("pos", Vector3.ZERO))
+		_store_vec3_double(f, rec.get("normal", Vector3.UP))
+		_store_vec3_double(f, rec.get("forward", Vector3.FORWARD))
+	f.close()
 
 func _load_chunk_file_locked(path: String) -> void:
 	var f := FileAccess.open_compressed(path, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
@@ -1124,34 +1507,65 @@ func save_dirty_chunks(max_chunks: int = 2) -> int:
 	if not persistence_enabled:
 		return 0
 	var to_save: Array[Dictionary] = []
+	var settlement_snap: Dictionary = {}
+	var save_settlements: bool = false
+	var mods_snap: Array[Dictionary] = []
+	var claim_snap: Dictionary = {}
+	var save_mods: bool = false
+	var cur_seed: int = world_seed
 	_mutex.lock()
-	if _dirty_save_chunks.is_empty():
-		_mutex.unlock()
-		return 0
-	var count: int = 0
-	var keys: Array = _dirty_save_chunks.keys()
-	for c_key in keys:
-		if count >= max_chunks:
-			break
-		_dirty_save_chunks.erase(c_key)
-		var rec: MacroChunkRecord = _chunks.get(c_key, null)
-		if rec != null:
-			rec.save_dirty = false
-			to_save.append(_serialize_chunk_record_locked(rec))
-			count += 1
+	if _settlement_dirty:
+		_settlement_dirty = false
+		save_settlements = true
+		for bid in _settlement_buildings.keys():
+			var rec: Dictionary = _settlement_buildings[bid]
+			settlement_snap[bid] = {
+				"collapsed": bool(rec.get("collapsed", false)),
+				"hp_ratio": float(rec.get("hp_ratio", -1.0)),
+				"glass_broken": bool(rec.get("glass_broken", false)),
+				"broken_arr": (rec.get("broken", {}) as Dictionary).keys().duplicate(),
+			}
+	if _mods_dirty:
+		_mods_dirty = false
+		save_mods = true
+		claim_snap = _claimed_safehouse.duplicate(true)
+		for mid in _building_mods.keys():
+			mods_snap.append((_building_mods[mid] as Dictionary).duplicate(true))
+	if not _dirty_save_chunks.is_empty():
+		var count: int = 0
+		var keys: Array = _dirty_save_chunks.keys()
+		for c_key in keys:
+			if count >= max_chunks:
+				break
+			_dirty_save_chunks.erase(c_key)
+			var rec: MacroChunkRecord = _chunks.get(c_key, null)
+			if rec != null:
+				rec.save_dirty = false
+				to_save.append(_serialize_chunk_record_locked(rec))
+				count += 1
 	_mutex.unlock()
 
-	if to_save.is_empty():
+	if to_save.is_empty() and not save_settlements and not save_mods:
 		return 0
 	_write_meta_file()
 	for item in to_save:
 		_write_chunk_record_file(item)
-	return to_save.size()
+	if save_settlements:
+		_write_settlement_file(cur_seed, settlement_snap)
+	if save_mods:
+		_write_settlement_mods_file(cur_seed, claim_snap, mods_snap)
+	return to_save.size() + (1 if save_settlements else 0) + (1 if save_mods else 0)
 
 func flush_all_dirty() -> void:
 	if not persistence_enabled:
 		return
 	var to_save: Array[Dictionary] = []
+	var settlement_snap: Dictionary = {}
+	var save_settlements: bool = false
+	var mods_snap: Array[Dictionary] = []
+	var claim_snap: Dictionary = {}
+	var save_mods: bool = false
+	var cur_seed: int = world_seed
 	_mutex.lock()
 	for c_key in _dirty_save_chunks.keys():
 		var rec: MacroChunkRecord = _chunks.get(c_key, null)
@@ -1159,11 +1573,34 @@ func flush_all_dirty() -> void:
 			rec.save_dirty = false
 			to_save.append(_serialize_chunk_record_locked(rec))
 	_dirty_save_chunks.clear()
+	if _settlement_dirty:
+		_settlement_dirty = false
+		save_settlements = true
+		for bid in _settlement_buildings.keys():
+			var rec_b: Dictionary = _settlement_buildings[bid]
+			settlement_snap[bid] = {
+				"collapsed": bool(rec_b.get("collapsed", false)),
+				"hp_ratio": float(rec_b.get("hp_ratio", -1.0)),
+				"glass_broken": bool(rec_b.get("glass_broken", false)),
+				"broken_arr": (rec_b.get("broken", {}) as Dictionary).keys().duplicate(),
+			}
+	if _mods_dirty:
+		_mods_dirty = false
+		save_mods = true
+		claim_snap = _claimed_safehouse.duplicate(true)
+		for mid in _building_mods.keys():
+			mods_snap.append((_building_mods[mid] as Dictionary).duplicate(true))
 	_mutex.unlock()
 
+	if to_save.is_empty() and not save_settlements and not save_mods:
+		return
 	_write_meta_file()
 	for item in to_save:
 		_write_chunk_record_file(item)
+	if save_settlements:
+		_write_settlement_file(cur_seed, settlement_snap)
+	if save_mods:
+		_write_settlement_mods_file(cur_seed, claim_snap, mods_snap)
 
 func _serialize_chunk_record_locked(rec: MacroChunkRecord) -> Dictionary:
 	var sub_entries: Array[Dictionary] = []
@@ -1229,6 +1666,11 @@ func clear_all_deformations(new_seed: int = -1) -> void:
 	_dirty_mesh_tiles.clear()
 	_dirty_col_tiles.clear()
 	_dirty_macro_chunks.clear()
+	_settlement_buildings.clear()
+	_settlement_dirty = false
+	_building_mods.clear()
+	_claimed_safehouse.clear()
+	_mods_dirty = false
 	_mutex.unlock()
 
 	if persistence_enabled and DirAccess.dir_exists_absolute(save_dir):
