@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://coifm5qp1air7"
-path="res://.godot/imported/forest_riverbank_grove_Image_1.png-44742e931843cbeba502b6b7a3e2ebd3.ctex"
+path.s3tc="res://.godot/imported/forest_riverbank_grove_Image_1.png-44742e931843cbeba502b6b7a3e2ebd3.s3tc.ctex"
+path.etc2="res://.godot/imported/forest_riverbank_grove_Image_1.png-44742e931843cbeba502b6b7a3e2ebd3.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "a36e15191d340da0e398830ca77d06f3"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/forest_riverbank_grove_Image_1.png"
-dest_files=["res://.godot/imported/forest_riverbank_grove_Image_1.png-44742e931843cbeba502b6b7a3e2ebd3.ctex"]
+dest_files=["res://.godot/imported/forest_riverbank_grove_Image_1.png-44742e931843cbeba502b6b7a3e2ebd3.s3tc.ctex", "res://.godot/imported/forest_riverbank_grove_Image_1.png-44742e931843cbeba502b6b7a3e2ebd3.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

@@ -10,6 +10,7 @@ extends Node3D
 
 const ZombieCharacterClass = preload("res://scripts/enemies/zombie_character.gd")
 const DestructionFXPoolClass = preload("res://scripts/systems/destruction_fx_pool.gd")
+const DestructionNoiseAtlasClass = preload("res://scripts/systems/destruction_noise_atlas.gd")
 
 const SH_MUZZLE: Shader = preload("res://assets/shaders/vfx_muzzle_flash.gdshader")
 const SH_TRACER: Shader = preload("res://assets/shaders/vfx_bullet_tracer.gdshader")
@@ -24,6 +25,7 @@ const POOL_FLASHES: int = 20
 const POOL_SMOKE: int = 36
 const POOL_EXPLOSIONS: int = 6
 const POOL_DECALS: int = 8
+const POOL_ROCKETS: int = 4
 
 var _tracers: Array[Dictionary] = []
 var _flashes: Array[Dictionary] = []
@@ -39,7 +41,11 @@ var _flash_pool: Array[Dictionary] = []
 var _smoke_pool: Array[Dictionary] = []
 var _explosion_pool: Array[Dictionary] = []
 var _decal_pool: Array[Dictionary] = []
+var _rocket_pool: Array[Dictionary] = []
 var _pools_initialized: bool = false
+
+static var _rocket_body_mat: StandardMaterial3D
+static var _rocket_throat_mat: StandardMaterial3D
 
 static var _quad_mesh: QuadMesh
 static var _plume_quad_mesh: QuadMesh
@@ -49,6 +55,18 @@ static var _sphere_mesh: SphereMesh
 static var _cyl_mesh: CylinderMesh
 static var _warhead_mesh: CylinderMesh
 static var _debris_mesh: BoxMesh
+
+static func release_cached_resources() -> void:
+	_quad_mesh = null
+	_plume_quad_mesh = null
+	_fireball_sphere_mesh = null
+	_plane_mesh = null
+	_sphere_mesh = null
+	_cyl_mesh = null
+	_warhead_mesh = null
+	_debris_mesh = null
+	_rocket_body_mat = null
+	_rocket_throat_mat = null
 
 func _ready() -> void:
 	_ensure_meshes()
@@ -167,6 +185,7 @@ func _init_fx_pools() -> void:
 			"active": false, "t": 0.0, "dur": 1.15, "ring_dur": 0.52,
 		})
 
+	var crack_noise_tex: Texture2D = DestructionNoiseAtlasClass.get_texture()
 	for i in range(POOL_DECALS):
 		var decal := MeshInstance3D.new()
 		decal.name = "BlastCrackDecal" if i == 0 else "BlastCrackDecal_%d" % i
@@ -175,11 +194,79 @@ func _init_fx_pools() -> void:
 		decal.visible = false
 		var d_mat := ShaderMaterial.new()
 		d_mat.shader = SH_CRACK
+		if crack_noise_tex:
+			d_mat.set_shader_parameter("has_noise_tex", true)
+			d_mat.set_shader_parameter("noise_tex", crack_noise_tex)
 		decal.material_override = d_mat
 		add_child(decal)
 		_decal_pool.append({
 			"node": decal, "mat": d_mat, "active": false, "t": 0.0, "dur": 5.5,
 		})
+
+	for i in range(POOL_ROCKETS):
+		_rocket_pool.append(_create_pooled_rocket_slot(i))
+
+func _create_pooled_rocket_slot(idx: int) -> Dictionary:
+	var rocket := Node3D.new()
+	rocket.name = "RPG_Rocket_%d" % idx
+	rocket.visible = false
+	add_child(rocket)
+
+	var body := MeshInstance3D.new()
+	body.mesh = _cyl_mesh
+	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	body.material_override = _rocket_body_mat
+	body.scale = Vector3(0.042, 0.42, 0.042)
+	body.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	rocket.add_child(body)
+
+	var warhead := MeshInstance3D.new()
+	warhead.mesh = _warhead_mesh
+	warhead.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	warhead.material_override = _rocket_body_mat
+	warhead.position = Vector3(0.0, 0.0, -0.22)
+	warhead.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	rocket.add_child(warhead)
+
+	var throat := MeshInstance3D.new()
+	throat.mesh = _sphere_mesh
+	throat.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	throat.material_override = _rocket_throat_mat
+	throat.scale = Vector3(0.052, 0.052, 0.07)
+	throat.position = Vector3(0.0, 0.0, 0.20)
+	rocket.add_child(throat)
+
+	var plume := MeshInstance3D.new()
+	plume.mesh = _plume_quad_mesh
+	plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var plume_mat := ShaderMaterial.new()
+	plume_mat.shader = SH_PLUME
+	plume.material_override = plume_mat
+	plume.position = Vector3(0.0, 0.0, 0.19)
+	plume.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	rocket.add_child(plume)
+
+	var r_light := OmniLight3D.new()
+	r_light.light_color = Color(1.0, 0.58, 0.18)
+	r_light.light_energy = 2.8
+	r_light.omni_range = 7.5
+	r_light.visible = false
+	rocket.add_child(r_light)
+
+	var sfx_3d := AudioStreamPlayer3D.new()
+	sfx_3d.name = "RocketFlightAudio"
+	sfx_3d.unit_size = 11.0
+	sfx_3d.max_distance = 135.0
+	sfx_3d.volume_db = -3.5
+	rocket.add_child(sfx_3d)
+
+	return {
+		"node": rocket,
+		"plume_mat": plume_mat,
+		"light": r_light,
+		"sfx": sfx_3d,
+		"active": false,
+	}
 
 static func get_debris_prewarm_item() -> Dictionary:
 	_ensure_meshes()
@@ -226,6 +313,18 @@ static func _ensure_meshes() -> void:
 	if not _debris_mesh:
 		_debris_mesh = BoxMesh.new()
 		_debris_mesh.size = Vector3(1.0, 0.72, 0.85)
+	if not _rocket_body_mat:
+		_rocket_body_mat = StandardMaterial3D.new()
+		_rocket_body_mat.albedo_color = Color(0.24, 0.28, 0.18)
+		_rocket_body_mat.metallic = 0.35
+		_rocket_body_mat.roughness = 0.45
+	if not _rocket_throat_mat:
+		_rocket_throat_mat = StandardMaterial3D.new()
+		_rocket_throat_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_rocket_throat_mat.albedo_color = Color(1.0, 0.82, 0.45, 0.95)
+		_rocket_throat_mat.emission_enabled = true
+		_rocket_throat_mat.emission = Color(1.0, 0.65, 0.18)
+		_rocket_throat_mat.emission_energy_multiplier = 4.5
 
 static func get_prewarm_materials() -> Array[Dictionary]:
 	_ensure_meshes()
@@ -553,82 +652,48 @@ func spawn_rocket(
 	biome_mgr: RefCounted,
 	audio_mgr: Node,
 	cam: Node,
-	exclude_rids: Array[RID]
+	exclude_rids: Array[RID],
+	npc_mgr: Node = null
 ) -> Node3D:
-	_ensure_meshes()
-	var rocket := Node3D.new()
-	rocket.name = "RPG_Rocket"
-	add_child(rocket)
+	_init_fx_pools()
+	var r_slot: Dictionary = {}
+	for cand in _rocket_pool:
+		if not bool(cand["active"]):
+			r_slot = cand
+			break
+	if r_slot.is_empty():
+		r_slot = _create_pooled_rocket_slot(_rocket_pool.size())
+		_rocket_pool.append(r_slot)
+	r_slot["active"] = true
+
+	var rocket: Node3D = r_slot["node"]
 	rocket.global_position = start_pos
 	var d: Vector3 = dir.normalized()
 	var up_ref: Vector3 = _planet_up(start_pos)
 	if absf(d.dot(up_ref)) > 0.95:
 		up_ref = Vector3.RIGHT if absf(d.x) < 0.9 else Vector3.FORWARD
 	rocket.global_transform.basis = Basis.looking_at(d, up_ref)
+	rocket.visible = true
 
-	var body := MeshInstance3D.new()
-	body.mesh = _cyl_mesh
-	var body_mat := StandardMaterial3D.new()
-	body_mat.albedo_color = Color(0.24, 0.28, 0.18)
-	body_mat.metallic = 0.35
-	body_mat.roughness = 0.45
-	body.material_override = body_mat
-	body.scale = Vector3(0.042, 0.42, 0.042)
-	body.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-	rocket.add_child(body)
-
-	var warhead := MeshInstance3D.new()
-	warhead.mesh = _warhead_mesh
-	warhead.material_override = body_mat
-	warhead.position = Vector3(0.0, 0.0, -0.22)
-	warhead.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
-	rocket.add_child(warhead)
-
-	var throat := MeshInstance3D.new()
-	throat.mesh = _sphere_mesh
-	var throat_mat := StandardMaterial3D.new()
-	throat_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	throat_mat.albedo_color = Color(1.0, 0.82, 0.45, 0.95)
-	throat_mat.emission_enabled = true
-	throat_mat.emission = Color(1.0, 0.65, 0.18)
-	throat_mat.emission_energy_multiplier = 4.5
-	throat.material_override = throat_mat
-	throat.scale = Vector3(0.052, 0.052, 0.07)
-	throat.position = Vector3(0.0, 0.0, 0.20)
-	rocket.add_child(throat)
-
-	var plume := MeshInstance3D.new()
-	plume.mesh = _plume_quad_mesh
-	plume.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var plume_mat := ShaderMaterial.new()
-	plume_mat.shader = SH_PLUME
+	var plume_mat: ShaderMaterial = r_slot["plume_mat"]
 	plume_mat.set_shader_parameter("seed", randf_range(0.0, 99.0))
 	plume_mat.set_shader_parameter("intensity", 2.8)
-	plume.material_override = plume_mat
-	plume.position = Vector3(0.0, 0.0, 0.19)
-	plume.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-	rocket.add_child(plume)
 
-	var r_light := OmniLight3D.new()
-	r_light.light_color = Color(1.0, 0.58, 0.18)
-	r_light.light_energy = 2.8
-	r_light.omni_range = 7.5
-	rocket.add_child(r_light)
+	var r_light: OmniLight3D = r_slot["light"]
+	r_light.visible = true
 
+	var sfx_3d: AudioStreamPlayer3D = r_slot["sfx"]
+	sfx_3d.stop()
 	if audio_mgr and audio_mgr.has_method("get_rpg_flight_stream"):
 		var flight_stream: AudioStream = audio_mgr.get_rpg_flight_stream()
 		if flight_stream:
-			var sfx_3d := AudioStreamPlayer3D.new()
-			sfx_3d.name = "RocketFlightAudio"
 			sfx_3d.stream = flight_stream
-			sfx_3d.unit_size = 11.0
-			sfx_3d.max_distance = 135.0
-			sfx_3d.volume_db = -3.5
 			sfx_3d.pitch_scale = randf_range(0.95, 1.06)
-			sfx_3d.autoplay = true
-			rocket.add_child(sfx_3d)
+			if is_inside_tree():
+				sfx_3d.play()
 
 	_rockets.append({
+		"slot": r_slot,
 		"node": rocket,
 		"pos": start_pos,
 		"dir": d,
@@ -637,6 +702,7 @@ func spawn_rocket(
 		"damage": damage,
 		"knockback": knockback,
 		"zombie_mgr": zombie_mgr,
+		"npc_mgr": npc_mgr,
 		"biome_mgr": biome_mgr,
 		"audio_mgr": audio_mgr,
 		"cam": cam,
@@ -658,14 +724,25 @@ func clear_transient_fx() -> void:
 			if is_instance_valid(n):
 				n.visible = false
 		s_list.clear()
-	for list in [_rockets]:
-		for item in list:
-			var n: Node = item.get("node")
-			if is_instance_valid(n):
-				n.queue_free()
-		list.clear()
+	for item in _rockets:
+		var r_slot: Dictionary = item.get("slot", {})
+		if not r_slot.is_empty():
+			_retire_rocket_slot(r_slot)
+	_rockets.clear()
 	if destruction_fx_pool_ref and is_instance_valid(destruction_fx_pool_ref):
 		destruction_fx_pool_ref.clear_all()
+
+func _retire_rocket_slot(r_slot: Dictionary) -> void:
+	r_slot["active"] = false
+	var n: Node3D = r_slot.get("node")
+	if is_instance_valid(n):
+		n.visible = false
+	var l: OmniLight3D = r_slot.get("light")
+	if is_instance_valid(l):
+		l.visible = false
+	var sfx: AudioStreamPlayer3D = r_slot.get("sfx")
+	if is_instance_valid(sfx):
+		sfx.stop()
 
 func _physics_process(delta: float) -> void:
 	_step_rockets(delta)
@@ -742,6 +819,21 @@ func _step_rockets(delta: float) -> void:
 					detonated = true
 					break
 
+		var nm: Node = rk.get("npc_mgr", null)
+		if not detonated and nm and "npcs" in nm:
+			for n in nm.npcs:
+				if not is_instance_valid(n) or not n.is_alive():
+					continue
+				var n_center: Vector3 = n.global_position + n.global_position.normalized() * 0.95
+				var seg2: Vector3 = next_pos - cur_pos
+				var seg2_sq: float = maxf(seg2.length_squared(), 1e-6)
+				var proj2: float = clampf((n_center - cur_pos).dot(seg2) / seg2_sq, 0.0, 1.0)
+				var closest2: Vector3 = cur_pos + seg2 * proj2
+				if closest2.distance_to(n_center) <= 1.05:
+					hit_pos = closest2
+					detonated = true
+					break
+
 		var bm: RefCounted = rk["biome_mgr"]
 		if not detonated and bm and bm.has_method("get_height_3d"):
 			var p_up: Vector3 = next_pos.normalized()
@@ -757,13 +849,17 @@ func _step_rockets(delta: float) -> void:
 
 		if detonated:
 			_detonate_rocket(rk, hit_pos)
-			r_node.queue_free()
+			var r_slot: Dictionary = rk.get("slot", {})
+			if not r_slot.is_empty():
+				_retire_rocket_slot(r_slot)
+			else:
+				r_node.queue_free()
 			_rockets.remove_at(i)
 		else:
 			rk["pos"] = next_pos
 			r_node.global_position = next_pos
 			rk["smoke_accum"] = float(rk["smoke_accum"]) + delta
-			if float(rk["smoke_accum"]) >= 0.028:
+			if float(rk["smoke_accum"]) >= 0.055:
 				rk["smoke_accum"] = 0.0
 				var puff_up: Vector3 = _planet_up(next_pos)
 				spawn_smoke_puff(
@@ -827,6 +923,9 @@ func _detonate_rocket(rk: Dictionary, impact_pos: Vector3) -> void:
 	var zm: Node = rk["zombie_mgr"]
 	if zm and zm.has_method("apply_explosion_damage"):
 		zm.apply_explosion_damage(impact_pos, blast_r, float(rk["damage"]), float(rk["knockback"]), true)
+	var nm: Node = rk.get("npc_mgr", null)
+	if nm and nm.has_method("apply_explosion_damage"):
+		nm.apply_explosion_damage(impact_pos, blast_r, float(rk["damage"]), float(rk["knockback"]), true)
 	var am: Node = rk["audio_mgr"]
 	if am and am.has_method("play_explosion_sfx"):
 		am.play_explosion_sfx(impact_pos)

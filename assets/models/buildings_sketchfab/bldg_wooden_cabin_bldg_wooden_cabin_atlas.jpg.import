@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://duqvd7mrp1t7l"
-path="res://.godot/imported/bldg_wooden_cabin_bldg_wooden_cabin_atlas.jpg-f6b8c95936c3b8f2abdf0266decf5ef6.ctex"
+path.s3tc="res://.godot/imported/bldg_wooden_cabin_bldg_wooden_cabin_atlas.jpg-f6b8c95936c3b8f2abdf0266decf5ef6.s3tc.ctex"
+path.etc2="res://.godot/imported/bldg_wooden_cabin_bldg_wooden_cabin_atlas.jpg-f6b8c95936c3b8f2abdf0266decf5ef6.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "7a2b6f785e6c553566577b8a42a71e73"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/buildings_sketchfab/bldg_wooden_cabin_bldg_wooden_cabin_atlas.jpg"
-dest_files=["res://.godot/imported/bldg_wooden_cabin_bldg_wooden_cabin_atlas.jpg-f6b8c95936c3b8f2abdf0266decf5ef6.ctex"]
+dest_files=["res://.godot/imported/bldg_wooden_cabin_bldg_wooden_cabin_atlas.jpg-f6b8c95936c3b8f2abdf0266decf5ef6.s3tc.ctex", "res://.godot/imported/bldg_wooden_cabin_bldg_wooden_cabin_atlas.jpg-f6b8c95936c3b8f2abdf0266decf5ef6.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

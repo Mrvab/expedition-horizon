@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bjctwl153se1"
-path="res://.godot/imported/rock_scree_boulder_Image_0.jpg-51bae00eb79a1888d466434b1512cccc.ctex"
+path.s3tc="res://.godot/imported/rock_scree_boulder_Image_0.jpg-51bae00eb79a1888d466434b1512cccc.s3tc.ctex"
+path.etc2="res://.godot/imported/rock_scree_boulder_Image_0.jpg-51bae00eb79a1888d466434b1512cccc.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "05e0719e3cc2373ba4590c989ea7cd6e"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/rock_scree_boulder_Image_0.jpg"
-dest_files=["res://.godot/imported/rock_scree_boulder_Image_0.jpg-51bae00eb79a1888d466434b1512cccc.ctex"]
+dest_files=["res://.godot/imported/rock_scree_boulder_Image_0.jpg-51bae00eb79a1888d466434b1512cccc.s3tc.ctex", "res://.godot/imported/rock_scree_boulder_Image_0.jpg-51bae00eb79a1888d466434b1512cccc.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

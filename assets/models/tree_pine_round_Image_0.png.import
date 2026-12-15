@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b64702ji54bki"
-path="res://.godot/imported/tree_pine_round_Image_0.png-e940b40f649dae6e38c405c352ea4270.ctex"
+path.s3tc="res://.godot/imported/tree_pine_round_Image_0.png-e940b40f649dae6e38c405c352ea4270.s3tc.ctex"
+path.etc2="res://.godot/imported/tree_pine_round_Image_0.png-e940b40f649dae6e38c405c352ea4270.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "72088a37886e415249ec763cb2399131"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/tree_pine_round_Image_0.png"
-dest_files=["res://.godot/imported/tree_pine_round_Image_0.png-e940b40f649dae6e38c405c352ea4270.ctex"]
+dest_files=["res://.godot/imported/tree_pine_round_Image_0.png-e940b40f649dae6e38c405c352ea4270.s3tc.ctex", "res://.godot/imported/tree_pine_round_Image_0.png-e940b40f649dae6e38c405c352ea4270.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

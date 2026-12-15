@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://jolicouugb10"
-path="res://.godot/imported/bldg_shanty_1_bldg_shanty_1_atlas.jpg-22d1c8a4bd24aeb980d51ee74fce2932.ctex"
+path.s3tc="res://.godot/imported/bldg_shanty_1_bldg_shanty_1_atlas.jpg-22d1c8a4bd24aeb980d51ee74fce2932.s3tc.ctex"
+path.etc2="res://.godot/imported/bldg_shanty_1_bldg_shanty_1_atlas.jpg-22d1c8a4bd24aeb980d51ee74fce2932.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "bda62a6612f3f5b1808d96c7b4155d7d"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/buildings_sketchfab/bldg_shanty_1_bldg_shanty_1_atlas.jpg"
-dest_files=["res://.godot/imported/bldg_shanty_1_bldg_shanty_1_atlas.jpg-22d1c8a4bd24aeb980d51ee74fce2932.ctex"]
+dest_files=["res://.godot/imported/bldg_shanty_1_bldg_shanty_1_atlas.jpg-22d1c8a4bd24aeb980d51ee74fce2932.s3tc.ctex", "res://.godot/imported/bldg_shanty_1_bldg_shanty_1_atlas.jpg-22d1c8a4bd24aeb980d51ee74fce2932.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

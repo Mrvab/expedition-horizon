@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_lambert, specular_schlick_ggx;
+render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_lambert, specular_schlick_ggx;
 
 // ==============================================================================
 // EXPEDITION HORIZON - STYLIZED LOW-POLY PLANETARY SPHERICAL TERRAIN SHADER
@@ -101,55 +101,60 @@ void fragment() {
 	float river_f = clamp(v_hydro_climate.x, 0.0, 1.0);
 	float moist_v = clamp(v_hydro_climate.y, -1.0, 1.0);
 
-	// --- 2. BIOME COLOR PALETTES ---
-	// A. Emerald Rainforest
-	vec3 jungle_grass = mix(jungle_grass_dark, jungle_grass_light, clamp(macro_var * 0.5 + 0.5 + f_jit, 0.0, 1.0));
-	vec3 jungle_col = mix(jungle_grass, jungle_soil_color, clamp(slope * 8.5 - 0.12, 0.0, 1.0));
-
-	// B. Amber Ridge Foothills & Arid Sandstone Mesas
-	float arid_t = clamp((-moist_v + 0.22) * 1.25, 0.0, 1.0);
-	vec3 savanna_grass = mix(foothills_grass_dark, foothills_grass_light, clamp(macro_var * 0.55 + 0.5 + f_jit, 0.0, 1.0));
-	if (macro_var < -0.25) {
-		savanna_grass = mix(savanna_grass, foothills_meadow, clamp((-macro_var - 0.25) * 1.4, 0.0, 0.72));
+	// --- 2. BIOME COLOR PALETTES (compute only contributing biomes per pixel) ---
+	vec3 ground_col = vec3(0.0);
+	if (v_biome_weights.r > 0.004) {
+		vec3 jungle_grass = mix(jungle_grass_dark, jungle_grass_light, clamp(macro_var * 0.5 + 0.5 + f_jit, 0.0, 1.0));
+		vec3 jungle_col = mix(jungle_grass, jungle_soil_color, clamp(slope * 8.5 - 0.12, 0.0, 1.0));
+		ground_col += jungle_col * v_biome_weights.r;
 	}
-	vec3 desert_ground = mix(desert_sandstone_dark, desert_sandstone_light, clamp(macro_var * 0.5 + 0.5 + f_jit, 0.0, 1.0));
-	vec3 foothills_base = mix(savanna_grass, desert_ground, arid_t * 0.78);
-	vec3 foothills_col = mix(foothills_base, desert_sandstone_dark, clamp(slope * 7.5 - 0.06, 0.0, 1.0));
-
-	// C. Mount Boreas (Alpine granite & summit snow clinging to flatter ledges)
-	float rock_mix = clamp(macro_var * 0.5 + 0.5 + f_jit, 0.0, 1.0);
-	vec3 mtn_rock = mix(mountain_rock_dark, mountain_rock_light, rock_mix);
-	float snow_slope_mask = 1.0 - smoothstep(0.08, 0.24, slope);
-	float altitude_snow = clamp((altitude - 60.0) / 22.0, 0.0, 1.0) * snow_slope_mask;
-	vec3 mountain_col = mix(mtn_rock, mountain_snow_color, altitude_snow);
-
-	// D. Permafrost Glacier (Cyan ice shelves and frosted snow)
-	float ice_blend = clamp(sin(unit_pos.x * 28.0 + unit_pos.z * 24.0) * 0.5 + 0.5 + f_jit, 0.0, 1.0);
-	vec3 glacier_ice = mix(vec3(0.46, 0.72, 0.88), vec3(0.68, 0.87, 0.96), ice_blend);
-	vec3 glacier_col = mix(glacier_ice, glacier_snow_color, clamp(macro_var * 0.45 + 0.62, 0.0, 1.0));
-
-	// Weighted biome blend
-	vec3 ground_col = jungle_col * v_biome_weights.r
-					+ mountain_col * v_biome_weights.g
-					+ glacier_col * v_biome_weights.b
-					+ foothills_col * v_biome_weights.a;
+	if (v_biome_weights.a > 0.004) {
+		float arid_t = clamp((-moist_v + 0.22) * 1.25, 0.0, 1.0);
+		vec3 savanna_grass = mix(foothills_grass_dark, foothills_grass_light, clamp(macro_var * 0.55 + 0.5 + f_jit, 0.0, 1.0));
+		if (macro_var < -0.25) {
+			savanna_grass = mix(savanna_grass, foothills_meadow, clamp((-macro_var - 0.25) * 1.4, 0.0, 0.72));
+		}
+		vec3 desert_ground = mix(desert_sandstone_dark, desert_sandstone_light, clamp(macro_var * 0.5 + 0.5 + f_jit, 0.0, 1.0));
+		vec3 foothills_base = mix(savanna_grass, desert_ground, arid_t * 0.78);
+		vec3 foothills_col = mix(foothills_base, desert_sandstone_dark, clamp(slope * 7.5 - 0.06, 0.0, 1.0));
+		ground_col += foothills_col * v_biome_weights.a;
+	}
+	if (v_biome_weights.g > 0.004) {
+		float rock_mix = clamp(macro_var * 0.5 + 0.5 + f_jit, 0.0, 1.0);
+		vec3 mtn_rock = mix(mountain_rock_dark, mountain_rock_light, rock_mix);
+		float snow_slope_mask = 1.0 - smoothstep(0.08, 0.24, slope);
+		float altitude_snow = clamp((altitude - 60.0) / 22.0, 0.0, 1.0) * snow_slope_mask;
+		vec3 mountain_col = mix(mtn_rock, mountain_snow_color, altitude_snow);
+		ground_col += mountain_col * v_biome_weights.g;
+	}
+	if (v_biome_weights.b > 0.004) {
+		float ice_blend = clamp(sin(unit_pos.x * 28.0 + unit_pos.z * 24.0) * 0.5 + 0.5 + f_jit, 0.0, 1.0);
+		vec3 glacier_ice = mix(vec3(0.46, 0.72, 0.88), vec3(0.68, 0.87, 0.96), ice_blend);
+		vec3 glacier_col = mix(glacier_ice, glacier_snow_color, clamp(macro_var * 0.45 + 0.62, 0.0, 1.0));
+		ground_col += glacier_col * v_biome_weights.b;
+	}
 
 	// --- 3. BIOME-SPECIFIC GEOLOGICAL CLIFF STRATA ---
 	float cliff_blend = smoothstep(cliff_slope_threshold - 0.015, cliff_slope_threshold + 0.06, slope);
-	float strata_band = sin(altitude * 0.30 + macro_var * 1.4);
-	float strata_step = smoothstep(-0.35, 0.35, strata_band) * 0.55 + 0.22;
-
-	vec3 mtn_cliff = mix(mountain_rock_dark * 0.90, mountain_rock_light * 0.95, strata_step);
-	vec3 sand_cliff = mix(desert_sandstone_dark * 0.92, desert_sandstone_light * 1.02, strata_step);
-	vec3 jungle_cliff = mix(vec3(0.24, 0.26, 0.21), vec3(0.35, 0.40, 0.27), strata_step);
-	vec3 glacier_cliff = mix(vec3(0.48, 0.68, 0.84), vec3(0.76, 0.89, 0.97), strata_step);
-
-	vec3 cliff_col = jungle_cliff * v_biome_weights.r
-				   + mtn_cliff * v_biome_weights.g
-				   + glacier_cliff * v_biome_weights.b
-				   + sand_cliff * v_biome_weights.a;
-
-	vec3 final_albedo = mix(ground_col, cliff_col, cliff_blend);
+	vec3 final_albedo = ground_col;
+	if (cliff_blend > 0.004) {
+		float strata_band = sin(altitude * 0.30 + macro_var * 1.4);
+		float strata_step = smoothstep(-0.35, 0.35, strata_band) * 0.55 + 0.22;
+		vec3 cliff_col = vec3(0.0);
+		if (v_biome_weights.r > 0.004) {
+			cliff_col += mix(vec3(0.24, 0.26, 0.21), vec3(0.35, 0.40, 0.27), strata_step) * v_biome_weights.r;
+		}
+		if (v_biome_weights.g > 0.004) {
+			cliff_col += mix(mountain_rock_dark * 0.90, mountain_rock_light * 0.95, strata_step) * v_biome_weights.g;
+		}
+		if (v_biome_weights.b > 0.004) {
+			cliff_col += mix(vec3(0.48, 0.68, 0.84), vec3(0.76, 0.89, 0.97), strata_step) * v_biome_weights.b;
+		}
+		if (v_biome_weights.a > 0.004) {
+			cliff_col += mix(desert_sandstone_dark * 0.92, desert_sandstone_light * 1.02, strata_step) * v_biome_weights.a;
+		}
+		final_albedo = mix(ground_col, cliff_col, cliff_blend);
+	}
 
 	// --- 4. COASTAL BEACHES, SHORELINES & RIVERBEDS ---
 	float shore_band = 1.0 - smoothstep(water_level + 0.3, water_level + 2.6, altitude);
@@ -271,31 +276,36 @@ void fragment() {
 				float edge_stripe = (is_major && road_hw > 0.4) ? (1.0 - smoothstep(0.04, 0.11, abs(road_sd + 0.48))) : 0.0;
 				float crosswalk_bars = (walk_subtype > 0.88 && road_sd < -0.35) ? smoothstep(0.25, 0.55, abs(sin(road_sd * 2.9))) : 0.0;
 
-				// Jungle: moss-edged cobble
-				vec3 base_j = mix(vec3(0.24, 0.23, 0.21), vec3(0.30, 0.28, 0.25), clamp(cobble * 0.5 + 0.5, 0.0, 1.0));
-				if (is_alley) base_j *= 0.88;
-				vec3 rd_j = mix(base_j, vec3(0.19, 0.31, 0.16), curb * 0.55);
-				rd_j = mix(rd_j, vec3(0.62, 0.58, 0.45), max(center_dash * 0.58, edge_stripe * 0.35));
-
-				// Foothills: packed sandstone & wagon/tire tracks
-				float rut_dist = abs(abs(road_sd + max(road_hw, 3.2)) - 1.35);
-				float ruts = smoothstep(0.55, 0.0, rut_dist);
-				vec3 base_f = mix(vec3(0.54, 0.35, 0.22), vec3(0.43, 0.27, 0.16), ruts * 0.65 + clamp(cobble * 0.2, -0.2, 0.2));
-				vec3 rd_f = mix(base_f, vec3(0.68, 0.48, 0.30), curb * 0.55);
-				rd_f = mix(rd_f, vec3(0.86, 0.72, 0.48), max(center_dash * 0.52, edge_stripe * 0.30));
-
-				// Mountain: wet dark alpine slate stone + snow-dusted curb
-				vec3 base_m = mix(vec3(0.20, 0.22, 0.25), vec3(0.28, 0.30, 0.34), clamp(cobble * 0.45 + 0.5, 0.0, 1.0));
-				vec3 rd_m_col = mix(base_m, vec3(0.66, 0.72, 0.78), curb * 0.48);
-				rd_m_col = mix(rd_m_col, vec3(0.78, 0.72, 0.44), max(center_dash * 0.65, edge_stripe * 0.38));
-
-				// Glacier: heated steel-grate & glowing cyan thermal strips
-				vec3 base_g = mix(vec3(0.16, 0.19, 0.24), vec3(0.24, 0.29, 0.35), grate * 0.55);
-				float heat_strip = smoothstep(-0.36, -0.14, road_sd) * (1.0 - smoothstep(-0.14, 0.02, road_sd));
-				vec3 rd_g = mix(base_g, vec3(0.28, 0.75, 0.92), heat_strip * 0.75);
-				rd_g = mix(rd_g, vec3(0.88, 0.68, 0.28), max(center_dash * 0.70, edge_stripe * 0.40));
-
-				vec3 rd_col = rd_j * bw_j + rd_f * bw_f + rd_m_col * bw_m + rd_g * bw_g;
+				vec3 rd_col = vec3(0.0);
+				if (bw_j > 0.004) {
+					vec3 base_j = mix(vec3(0.24, 0.23, 0.21), vec3(0.30, 0.28, 0.25), clamp(cobble * 0.5 + 0.5, 0.0, 1.0));
+					if (is_alley) base_j *= 0.88;
+					vec3 rd_j = mix(base_j, vec3(0.19, 0.31, 0.16), curb * 0.55);
+					rd_j = mix(rd_j, vec3(0.62, 0.58, 0.45), max(center_dash * 0.58, edge_stripe * 0.35));
+					rd_col += rd_j * bw_j;
+				}
+				if (bw_f > 0.004) {
+					float rut_dist = abs(abs(road_sd + max(road_hw, 3.2)) - 1.35);
+					float ruts = smoothstep(0.55, 0.0, rut_dist);
+					vec3 base_f = mix(vec3(0.54, 0.35, 0.22), vec3(0.43, 0.27, 0.16), ruts * 0.65 + clamp(cobble * 0.2, -0.2, 0.2));
+					vec3 rd_f = mix(base_f, vec3(0.68, 0.48, 0.30), curb * 0.55);
+					rd_f = mix(rd_f, vec3(0.86, 0.72, 0.48), max(center_dash * 0.52, edge_stripe * 0.30));
+					rd_col += rd_f * bw_f;
+				}
+				if (bw_m > 0.004) {
+					vec3 base_m = mix(vec3(0.20, 0.22, 0.25), vec3(0.28, 0.30, 0.34), clamp(cobble * 0.45 + 0.5, 0.0, 1.0));
+					vec3 rd_m_col = mix(base_m, vec3(0.66, 0.72, 0.78), curb * 0.48);
+					rd_m_col = mix(rd_m_col, vec3(0.78, 0.72, 0.44), max(center_dash * 0.65, edge_stripe * 0.38));
+					rd_col += rd_m_col * bw_m;
+				}
+				float heat_strip = 0.0;
+				if (bw_g > 0.004) {
+					vec3 base_g = mix(vec3(0.16, 0.19, 0.24), vec3(0.24, 0.29, 0.35), grate * 0.55);
+					heat_strip = smoothstep(-0.36, -0.14, road_sd) * (1.0 - smoothstep(-0.14, 0.02, road_sd));
+					vec3 rd_g = mix(base_g, vec3(0.28, 0.75, 0.92), heat_strip * 0.75);
+					rd_g = mix(rd_g, vec3(0.88, 0.68, 0.28), max(center_dash * 0.70, edge_stripe * 0.40));
+					rd_col += rd_g * bw_g;
+				}
 				if (crosswalk_bars > 0.05) {
 					vec3 cw_col = mix(vec3(0.84, 0.83, 0.78), vec3(0.55, 0.88, 0.98), bw_g * 0.45);
 					rd_col = mix(rd_col, cw_col, crosswalk_bars * 0.68);

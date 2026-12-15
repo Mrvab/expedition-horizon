@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dsk0htspstwcp"
-path="res://.godot/imported/wheel_rl_Image_2.png-fd91a48d1d39ad31e91c54c42011b741.ctex"
+path.s3tc="res://.godot/imported/wheel_rl_Image_2.png-fd91a48d1d39ad31e91c54c42011b741.s3tc.ctex"
+path.etc2="res://.godot/imported/wheel_rl_Image_2.png-fd91a48d1d39ad31e91c54c42011b741.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "4cf864944316cb4c77025b73c8975d70"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/vehicles/shelby_gt500_67/wheel_rl_Image_2.png"
-dest_files=["res://.godot/imported/wheel_rl_Image_2.png-fd91a48d1d39ad31e91c54c42011b741.ctex"]
+dest_files=["res://.godot/imported/wheel_rl_Image_2.png-fd91a48d1d39ad31e91c54c42011b741.s3tc.ctex", "res://.godot/imported/wheel_rl_Image_2.png-fd91a48d1d39ad31e91c54c42011b741.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

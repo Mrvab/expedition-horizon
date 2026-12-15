@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c244cqtbsladp"
-path="res://.godot/imported/tree_palm_bend_Image_0.png-e606862eba05b651c2ad81073e6859fa.ctex"
+path.s3tc="res://.godot/imported/tree_palm_bend_Image_0.png-e606862eba05b651c2ad81073e6859fa.s3tc.ctex"
+path.etc2="res://.godot/imported/tree_palm_bend_Image_0.png-e606862eba05b651c2ad81073e6859fa.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "13557051317f62b0bd7354d9c9314939"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/tree_palm_bend_Image_0.png"
-dest_files=["res://.godot/imported/tree_palm_bend_Image_0.png-e606862eba05b651c2ad81073e6859fa.ctex"]
+dest_files=["res://.godot/imported/tree_palm_bend_Image_0.png-e606862eba05b651c2ad81073e6859fa.s3tc.ctex", "res://.godot/imported/tree_palm_bend_Image_0.png-e606862eba05b651c2ad81073e6859fa.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

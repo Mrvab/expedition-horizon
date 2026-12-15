@@ -48,6 +48,14 @@ const STREET_PROP_PATHS: Dictionary = {
 	"arch": "res://assets/models/ruin_stone_arch.glb",
 	"campfire": "res://assets/models/campfire_stones.glb",
 	"crystal": "res://assets/models/glacier_crystal.glb",
+	"camp_raider_tent": "res://assets/models/camps/camp_raider_tent.glb",
+	"camp_stylized_tent": "res://assets/models/camps/camp_stylized_tent.glb",
+	"camp_watchtower": "res://assets/models/camps/camp_watchtower.glb",
+	"camp_fire_pit": "res://assets/models/camps/camp_fire_pit.glb",
+	"camp_palisade": "res://assets/models/camps/camp_palisade.glb",
+	"camp_barricade": "res://assets/models/camps/camp_barricade.glb",
+	"camp_woodpile": "res://assets/models/camps/camp_woodpile.glb",
+	"camp_table": "res://assets/models/camps/camp_table.glb",
 }
 
 const MULTIMESH_PROP_TYPES: Array[String] = [
@@ -60,10 +68,16 @@ static var _prop_scene_cache: Dictionary = {}
 static var _prop_mesh_cache: Dictionary = {} # ptype -> {"mesh": Mesh, "rel_xf": Transform3D}
 static var _bridge_mat_cache: StandardMaterial3D = null
 
+static func release_cached_resources() -> void:
+	_prop_scene_cache.clear()
+	_prop_mesh_cache.clear()
+	_bridge_mat_cache = null
+
 var biome_manager: BiomeManagerClass = null
 var destruction_manager = null
 var weapon_fx_ref: Node = null
 var zombie_mgr_ref: Node = null
+var npc_mgr_ref: Node = null
 var audio_mgr_ref: Node = null
 var base_build_mgr_ref: Node = null
 var camera_ref: Node = null
@@ -72,17 +86,47 @@ var _barrel_chain_depth: int = 0
 
 ## cluster_id -> {"spec": c_spec, "node": Node3D, "buildings": Array[Node3D], "props": Array[Dictionary]}
 var active_clusters: Dictionary = {}
+var active_camps: Dictionary = {} # camp_id -> {"spec": Dictionary, "node": Node3D, "props": Array[Dictionary], "patrol_points": Array[Vector3]}
 var active_roadside: Dictionary = {} # anchor_id -> {"spec": Dictionary, "node": Node3D, "props": Array[Dictionary]}
 var active_bridges: Dictionary = {}  # bridge_id -> {"spec": Dictionary, "node": Node3D}
 var _active_buildings: Array[Node3D] = []
 var _building_by_id: Dictionary = {} # building_id -> Node3D (EnterableBuilding or DestructibleBuilding)
 var _pending_jobs: Array[Dictionary] = []
 var _building_jobs: Dictionary = {} # cluster_id -> job dict
+var _camp_jobs: Dictionary = {} # camp_id -> staggered camp spawn job dict
 var _last_notified_cluster_id: String = ""
+var _last_notified_camp_id: String = ""
+var _last_stream_check_us: int = 0
+var _last_stream_check_pos: Vector3 = Vector3.ZERO
+
+const _NO_SHADOW_PROPS: Array[String] = [
+	"bin", "bollard", "hydrant", "bench", "crates", "barrels", "barrel_explosive",
+	"guardrail", "snow_pole", "road_sign", "beacon_pylon", "barrier",
+	"camp_table", "camp_woodpile", "camp_fire_pit", "camp_barricade"
+]
+
+func _configure_loose_prop_visuals(inst: Node3D, ptype: String, vis_end: float = 260.0) -> void:
+	if inst == null:
+		return
+	var no_sh: bool = (ptype in _NO_SHADOW_PROPS)
+	var stack: Array[Node] = [inst]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is MeshInstance3D:
+			var mi := cur as MeshInstance3D
+			mi.visibility_range_end = vis_end
+			mi.visibility_range_end_margin = 16.0
+			if no_sh:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for ch in cur.get_children():
+			stack.append(ch)
 
 signal cluster_entered(cluster_spec: Dictionary)
 signal cluster_loaded(cluster_id: String, buildings: Array)
 signal cluster_unloading(cluster_id: String)
+signal camp_entered(camp_spec: Dictionary)
+signal camp_loaded(camp_id: String, camp_entry: Dictionary)
+signal camp_unloading(camp_id: String)
 signal building_collapsed_in_world(building: Node, cluster_spec: Dictionary)
 
 func _ready() -> void:
@@ -122,6 +166,12 @@ func setup_refs(
 	EnterableBuildingClass.preload_manifest_and_assets()
 	DestructibleBuildingClass.preload_assets()
 
+func set_npc_manager(nm: Node) -> void:
+	npc_mgr_ref = nm
+
+func get_active_camps() -> Dictionary:
+	return active_camps
+
 func clear_all() -> void:
 	for job in _pending_jobs:
 		var tri_j: Dictionary = job.get("tri_job", {})
@@ -131,12 +181,24 @@ func clear_all() -> void:
 		var jc_node: Node3D = job.get("node", null)
 		if is_instance_valid(jc_node):
 			jc_node.queue_free()
+	for cj in _camp_jobs.values():
+		var cn_node: Node3D = (cj as Dictionary).get("node", null)
+		if is_instance_valid(cn_node):
+			cn_node.queue_free()
+	_camp_jobs.clear()
+	_last_stream_check_us = 0
+	_last_stream_check_pos = Vector3.ZERO
 	for cid in active_clusters.keys():
 		_notify_cluster_unload(cid)
 		var entry: Dictionary = active_clusters[cid]
 		var c_node: Node3D = entry.get("node", null)
 		if is_instance_valid(c_node):
 			c_node.queue_free()
+	for camp_id in active_camps.keys():
+		camp_unloading.emit(camp_id)
+		var cp_node: Node3D = active_camps[camp_id].get("node", null)
+		if is_instance_valid(cp_node):
+			cp_node.queue_free()
 	for rid in active_roadside.keys():
 		var r_node: Node3D = active_roadside[rid].get("node", null)
 		if is_instance_valid(r_node):
@@ -146,6 +208,7 @@ func clear_all() -> void:
 		if is_instance_valid(br_node):
 			br_node.queue_free()
 	active_clusters.clear()
+	active_camps.clear()
 	active_roadside.clear()
 	active_bridges.clear()
 	_active_buildings.clear()
@@ -153,6 +216,7 @@ func clear_all() -> void:
 	_pending_jobs.clear()
 	_building_jobs.clear()
 	_last_notified_cluster_id = ""
+	_last_notified_camp_id = ""
 	if destruction_manager != null and destruction_manager.has_method("clear_building_pads"):
 		destruction_manager.clear_building_pads()
 
@@ -164,6 +228,13 @@ func _notify_cluster_unload(cluster_id: String) -> void:
 func update_streaming(player_pos: Vector3, force_sync: bool = false) -> void:
 	if biome_manager == null:
 		return
+	var start_usec: int = Time.get_ticks_usec()
+	if not force_sync and _pending_jobs.is_empty() and _camp_jobs.is_empty():
+		if _last_stream_check_us > 0 and (start_usec - _last_stream_check_us) < 250000 and player_pos.distance_squared_to(_last_stream_check_pos) <= 16.0:
+			return
+	_last_stream_check_us = start_usec
+	_last_stream_check_pos = player_pos
+
 	var p_dir: Vector3 = player_pos.normalized()
 	if p_dir.length_squared() < 0.01:
 		p_dir = Vector3.UP
@@ -208,8 +279,8 @@ func update_streaming(player_pos: Vector3, force_sync: bool = false) -> void:
 			_building_jobs[cid] = job
 			_pending_jobs.append(job)
 
-	var start_usec: int = Time.get_ticks_usec()
 	_update_roadside_and_bridge_streaming(p_dir, start_usec, force_sync)
+	_update_looter_camp_streaming(p_dir, start_usec, force_sync)
 
 	if _pending_jobs.is_empty():
 		return
@@ -606,9 +677,10 @@ func _init_cluster_mm_batches(job: Dictionary) -> void:
 		var mmi := MultiMeshInstance3D.new()
 		mmi.name = "PropBatch_%s" % ptype
 		mmi.multimesh = mm
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		mmi.visibility_range_end = 560.0
-		mmi.visibility_range_end_margin = 30.0
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if (ptype in _NO_SHADOW_PROPS) else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		mmi.visibility_range_end = 260.0
+		mmi.visibility_range_end_margin = 16.0
+		mmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		c_node.add_child(mmi)
 		batches[ptype] = {"mm": mm, "mmi": mmi, "next_i": 0, "rel_xf": minfo["rel_xf"]}
 	job["mm_batches"] = batches
@@ -745,13 +817,14 @@ func _spawn_single_building(
 	var center_offset: Vector3 = c_basis.x * ox + c_basis.z * oz
 	var b_dir: Vector3 = (c_dir * PLANET_RADIUS + center_offset).normalized()
 
-	# Seat foundation cleanly onto the locally graded lot pad
-	var min_r: float = biome_manager.get_planet_surface_pos(b_dir).length()
+	# Seat foundation cleanly onto the locally graded lot pad without sinking door thresholds
+	var center_r: float = biome_manager.get_planet_surface_pos(b_dir).length()
+	var min_r: float = center_r
 	var corner_offsets: Array[Vector2] = [
-		Vector2(-ext.x * 0.85, -ext.y * 0.85),
-		Vector2(ext.x * 0.85, -ext.y * 0.85),
-		Vector2(-ext.x * 0.85, ext.y * 0.85),
-		Vector2(ext.x * 0.85, ext.y * 0.85),
+		Vector2(-ext.x * 0.72, -ext.y * 0.72),
+		Vector2(ext.x * 0.72, -ext.y * 0.72),
+		Vector2(-ext.x * 0.72, ext.y * 0.72),
+		Vector2(ext.x * 0.72, ext.y * 0.72),
 	]
 	for co in corner_offsets:
 		var cd: Vector3 = (b_dir * PLANET_RADIUS + c_basis.x * co.x + c_basis.z * co.y).normalized()
@@ -759,7 +832,7 @@ func _spawn_single_building(
 		if cr < min_r:
 			min_r = cr
 
-	var b_pos: Vector3 = b_dir * (min_r - 0.08)
+	var b_pos: Vector3 = b_dir * (clampf(center_r, min_r, min_r + 0.08) - 0.012)
 	var b_up: Vector3 = b_dir
 	var local_fwd: Vector3 = (c_basis.z - b_up * c_basis.z.dot(b_up)).normalized()
 	if local_fwd.length_squared() < 0.01:
@@ -808,15 +881,19 @@ func _prop_box_spec(ptype: String) -> Array:
 		"lamp", "lamp_modern":
 			return [Vector3(0.45, 4.2, 0.45), Vector3(0.0, 2.1, 0.0)]
 		"stall":
-			return [Vector3(2.4, 2.2, 1.6), Vector3(0.0, 1.1, 0.0)]
+			return [Vector3(2.34, 2.64, 3.40), Vector3(0.0, 1.32, 0.0)]
 		"bench":
 			return [Vector3(1.8, 0.9, 0.8), Vector3(0.0, 0.45, 0.0)]
 		"arch":
-			return [Vector3(3.2, 3.0, 1.2), Vector3(0.0, 1.5, 0.0)]
+			return [Vector3(1.78, 7.50, 6.89), Vector3(0.0, 3.75, 0.0)]
 		"crystal":
-			return [Vector3(1.5, 2.6, 1.5), Vector3(0.0, 1.3, 0.0)]
+			return [Vector3(2.05, 2.95, 2.05), Vector3(0.0, 1.475, 0.0)]
 		"campfire":
-			return [Vector3(1.3, 0.45, 1.3), Vector3(0.0, 0.22, 0.0)]
+			return [Vector3(1.38, 0.24, 1.32), Vector3(0.0, 0.12, 0.0)]
+		"crates":
+			return [Vector3(1.80, 0.58, 1.02), Vector3(0.0, 0.29, 0.0)]
+		"barrels":
+			return [Vector3(1.60, 0.57, 0.77), Vector3(0.0, 0.285, 0.0)]
 		"bollard":
 			return [Vector3(0.36, 1.0, 0.36), Vector3(0.0, 0.50, 0.0)]
 		"hydrant":
@@ -840,7 +917,23 @@ func _prop_box_spec(ptype: String) -> Array:
 		"barrier":
 			return [Vector3(2.80, 0.85, 0.50), Vector3(0.0, 0.42, 0.0)]
 		"container":
-			return [Vector3(1.80, 2.20, 5.80), Vector3(0.0, 1.10, 0.0)]
+			return [Vector3(2.37, 2.43, 5.80), Vector3(0.0, 1.215, 0.0)]
+		"camp_raider_tent":
+			return [Vector3(5.94, 2.05, 2.67), Vector3(0.0, 1.025, 0.0)]
+		"camp_stylized_tent":
+			return [Vector3(2.63, 2.55, 3.53), Vector3(0.0, 1.275, 0.0)]
+		"camp_watchtower":
+			return [Vector3(3.40, 6.75, 3.10), Vector3(0.0, 3.375, 0.0)]
+		"camp_fire_pit":
+			return [Vector3(1.85, 1.75, 1.85), Vector3(0.0, 0.875, 0.0)]
+		"camp_palisade":
+			return [Vector3(3.21, 2.35, 0.48), Vector3(0.0, 1.175, 0.0)]
+		"camp_barricade":
+			return [Vector3(1.57, 1.45, 1.14), Vector3(0.0, 0.725, 0.0)]
+		"camp_woodpile":
+			return [Vector3(1.25, 0.80, 0.93), Vector3(0.0, 0.40, 0.0)]
+		"camp_table":
+			return [Vector3(2.12, 0.85, 0.65), Vector3(0.0, 0.425, 0.0)]
 		_:
 			return [Vector3(1.2, 1.2, 1.2), Vector3(0.0, 0.6, 0.0)]
 
@@ -909,6 +1002,7 @@ func _spawn_single_cluster_prop(
 			inst.scale = Vector3.ONE * 0.72
 		elif ptype == "crystal":
 			inst.scale = Vector3.ONE * 0.85
+		_configure_loose_prop_visuals(inst, ptype)
 		var prop_rec: Dictionary = {
 			"type": ptype,
 			"node": inst,
@@ -930,6 +1024,26 @@ func _attach_prop_collider(prop_root: Node3D, ptype: String, prop_rec: Dictionar
 	sb.collision_layer = 1
 	sb.collision_mask = 0
 	sb.set_meta("settlement_prop_ref", prop_rec)
+	if ptype == "arch":
+		# Dual pillar + overhead lintel colliders so players & vehicles pass cleanly beneath the arch
+		for sz_sign in [-1.0, 1.0]:
+			var pcol := CollisionShape3D.new()
+			var pbx := BoxShape3D.new()
+			pbx.size = Vector3(1.65, 5.40, 1.60)
+			pcol.position = Vector3(0.0, 2.70, sz_sign * 2.62)
+			pcol.shape = pbx
+			sb.add_child(pcol)
+			if not prop_rec.has("col"):
+				prop_rec["col"] = pcol
+		var top_col := CollisionShape3D.new()
+		var top_bx := BoxShape3D.new()
+		top_bx.size = Vector3(1.70, 1.40, 6.80)
+		top_col.position = Vector3(0.0, 6.75, 0.0)
+		top_col.shape = top_bx
+		sb.add_child(top_col)
+		prop_root.add_child(sb)
+		prop_rec["body"] = sb
+		return
 	var b_spec: Array = _prop_box_spec(ptype)
 	var col := CollisionShape3D.new()
 	var bx := BoxShape3D.new()
@@ -1050,6 +1164,7 @@ func _spawn_roadside_anchor(anc: Dictionary) -> void:
 		if inst:
 			node.add_child(inst)
 			inst.global_transform = Transform3D(a_basis.rotated(c_dir, float(od["yaw"])), p_surf)
+			_configure_loose_prop_visuals(inst, ptype)
 			var prec := {"type": ptype, "node": inst, "pos": p_surf, "xf": inst.global_transform, "box_spec": _prop_box_spec(ptype), "hp": 45.0, "broken": false, "body": null}
 			_attach_prop_collider(inst, ptype, prec)
 			props_out.append(prec)
@@ -1167,13 +1282,13 @@ func get_building_by_id(building_id: String) -> Node3D:
 
 func get_nearest_building(world_pos: Vector3, max_dist: float = 48.0) -> Node3D:
 	var best: Node3D = null
-	var best_d: float = max_dist
+	var best_d_sq: float = max_dist * max_dist
 	for b in _active_buildings:
 		if not is_instance_valid(b):
 			continue
-		var d: float = b.global_position.distance_to(world_pos)
-		if d < best_d:
-			best_d = d
+		var d_sq: float = b.global_position.distance_squared_to(world_pos)
+		if d_sq < best_d_sq:
+			best_d_sq = d_sq
 			best = b
 	return best
 
@@ -1205,11 +1320,236 @@ func _get_fx_pool():
 func _prop_material_archetype(ptype: String) -> String:
 	if ptype == "crystal":
 		return "ice"
-	if ptype in ["arch", "fountain", "barrier"]:
+	if ptype in ["arch", "fountain", "barrier", "camp_fire_pit"]:
 		return "stone"
-	if ptype in ["crates", "bench", "stall"]:
+	if ptype in ["crates", "bench", "stall", "camp_raider_tent", "camp_stylized_tent", "camp_watchtower", "camp_palisade", "camp_barricade", "camp_woodpile", "camp_table"]:
 		return "wood"
 	return "metal"
+
+func _update_looter_camp_streaming(p_dir: Vector3, start_usec: int, force_sync: bool) -> void:
+	if biome_manager == null or not biome_manager.has_method("get_looter_camps"):
+		return
+	var cur_camp: Dictionary = biome_manager.get_looter_camp_at_dir(p_dir, 8.0)
+	if not cur_camp.is_empty():
+		var cur_cp_id: String = str(cur_camp.get("id", ""))
+		if cur_cp_id != "" and cur_cp_id != _last_notified_camp_id:
+			_last_notified_camp_id = cur_cp_id
+			camp_entered.emit(cur_camp)
+	elif _last_notified_camp_id != "":
+		if active_camps.has(_last_notified_camp_id):
+			var prev_spec: Dictionary = active_camps[_last_notified_camp_id].get("spec", {})
+			var prev_dir: Vector3 = prev_spec.get("dir", Vector3.ZERO)
+			var clear_r: float = float(prev_spec.get("clear_radius_m", 24.0)) + 16.0
+			if prev_dir.length_squared() < 0.5 or p_dir.distance_to(prev_dir) * PLANET_RADIUS > clear_r:
+				_last_notified_camp_id = ""
+		else:
+			_last_notified_camp_id = ""
+
+	# Unload distant looter camps & cancel aborted camp jobs
+	for jcid in _camp_jobs.keys():
+		var j_spec: Dictionary = _camp_jobs[jcid]["spec"]
+		var j_dir: Vector3 = (j_spec["dir"] as Vector3).normalized()
+		if j_dir.distance_to(p_dir) * PLANET_RADIUS > UNLOAD_DIST_M:
+			var jnode: Node3D = _camp_jobs[jcid].get("node", null)
+			if is_instance_valid(jnode):
+				jnode.queue_free()
+			_camp_jobs.erase(jcid)
+	for camp_id in active_camps.keys():
+		var cp_spec: Dictionary = active_camps[camp_id]["spec"]
+		var cp_dir: Vector3 = (cp_spec["dir"] as Vector3).normalized()
+		if cp_dir.distance_to(p_dir) * PLANET_RADIUS > UNLOAD_DIST_M:
+			camp_unloading.emit(camp_id)
+			var cp_node: Node3D = active_camps[camp_id].get("node", null)
+			if is_instance_valid(cp_node):
+				cp_node.queue_free()
+			active_camps.erase(camp_id)
+
+	if not _ensure_props_ready(force_sync, start_usec):
+		return
+
+	if force_sync:
+		for jcid in _camp_jobs.keys():
+			_step_camp_job(_camp_jobs[jcid], start_usec, true)
+		_camp_jobs.clear()
+
+	for camp_spec in biome_manager.get_looter_camps():
+		var camp_id: String = str(camp_spec.get("id", ""))
+		if camp_id == "" or active_camps.has(camp_id) or _camp_jobs.has(camp_id):
+			continue
+		var cp_dir: Vector3 = (camp_spec["dir"] as Vector3).normalized()
+		if cp_dir.distance_to(p_dir) * PLANET_RADIUS <= STREAM_IN_DIST_M:
+			var cjob := _create_camp_job(camp_spec)
+			if force_sync:
+				_step_camp_job(cjob, start_usec, true)
+			else:
+				_camp_jobs[camp_id] = cjob
+				break
+
+	if not force_sync and not _camp_jobs.is_empty():
+		var jkeys: Array = _camp_jobs.keys()
+		var first_id: String = str(jkeys[0])
+		if _step_camp_job(_camp_jobs[first_id], start_usec, false):
+			_camp_jobs.erase(first_id)
+
+func _create_camp_job(camp_spec: Dictionary) -> Dictionary:
+	var camp_id: String = str(camp_spec["id"])
+	var c_dir: Vector3 = (camp_spec["dir"] as Vector3).normalized()
+	var c_basis: Basis
+	if camp_spec.has("right_vec") and camp_spec.has("fwd_vec"):
+		c_basis = Basis(camp_spec["right_vec"], c_dir, camp_spec["fwd_vec"]).orthonormalized()
+	else:
+		c_basis = _tangent_basis(c_dir)
+	var surf: Vector3 = biome_manager.get_planet_surface_pos(c_dir)
+
+	var camp_node := Node3D.new()
+	camp_node.name = "LooterCamp_%s" % camp_id
+	add_child(camp_node)
+	camp_node.global_transform = Transform3D(c_basis, surf)
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(camp_spec.get("seed", camp_id.hash())) ^ (int(biome_manager.world_seed) * 2654435761)
+	var props_out: Array[Dictionary] = []
+
+	var items: Array[Dictionary] = [
+		{"type": "camp_fire_pit", "x": 0.0, "z": 0.0, "yaw": rng.randf_range(0.0, TAU), "hp": 360.0, "sink": 0.04},
+		{"type": "camp_watchtower", "x": 0.0, "z": -12.6, "yaw": 0.0, "hp": 420.0, "sink": 0.14},
+		{"type": "camp_raider_tent", "x": -9.2, "z": -3.2, "yaw": 1.15, "hp": 240.0, "sink": 0.08},
+		{"type": "camp_stylized_tent", "x": 9.4, "z": -2.4, "yaw": -1.35, "hp": 240.0, "sink": 0.08},
+		{"type": "camp_raider_tent", "x": -7.8, "z": 7.6, "yaw": 2.35, "hp": 240.0, "sink": 0.08},
+		{"type": "camp_table", "x": 3.4, "z": 3.2, "yaw": -0.65, "hp": 65.0, "sink": 0.02},
+		{"type": "camp_woodpile", "x": -2.8, "z": 2.6, "yaw": 0.42, "hp": 70.0, "sink": 0.02},
+		{"type": "crates", "x": 5.2, "z": 4.4, "yaw": 0.85, "hp": 50.0, "sink": 0.02},
+		{"type": "barrels", "x": -5.6, "z": 1.8, "yaw": -0.5, "hp": 55.0, "sink": 0.02},
+		{"type": "barrel_explosive", "x": 6.4, "z": -7.5, "yaw": 0.2, "hp": 26.0, "sink": 0.02},
+		{"type": "barrel_explosive", "x": -6.8, "z": -8.2, "yaw": 1.1, "hp": 26.0, "sink": 0.02},
+	]
+	for ring_ang_deg in [35.0, 75.0, 115.0, 245.0, 285.0, 325.0]:
+		var rad_a: float = deg_to_rad(ring_ang_deg)
+		var r_m: float = 15.2
+		var px: float = sin(rad_a) * r_m
+		var pz: float = cos(rad_a) * r_m
+		var wall_type: String = "camp_palisade" if (int(ring_ang_deg) % 2 == 1 and absf(ring_ang_deg - 180.0) > 40.0) else "camp_barricade"
+		items.append({
+			"type": wall_type,
+			"x": px,
+			"z": pz,
+			"yaw": rad_a + PI,
+			"hp": 180.0 if wall_type == "camp_palisade" else 115.0,
+			"sink": 0.10,
+		})
+	return {
+		"camp_id": camp_id,
+		"spec": camp_spec,
+		"c_dir": c_dir,
+		"c_basis": c_basis,
+		"surf": surf,
+		"node": camp_node,
+		"props": props_out,
+		"items": items,
+		"next_idx": 0,
+	}
+
+func _step_camp_job(cjob: Dictionary, start_usec: int, force_sync: bool) -> bool:
+	var camp_id: String = str(cjob["camp_id"])
+	var camp_spec: Dictionary = cjob["spec"]
+	var c_dir: Vector3 = cjob["c_dir"]
+	var c_basis: Basis = cjob["c_basis"]
+	var surf: Vector3 = cjob["surf"]
+	var camp_node: Node3D = cjob["node"]
+	var props_out: Array[Dictionary] = cjob["props"]
+	var items: Array = cjob["items"]
+	var idx: int = int(cjob["next_idx"])
+	var spawned_here: int = 0
+	while idx < items.size():
+		if not force_sync and (spawned_here >= 4 or (spawned_here >= 1 and (Time.get_ticks_usec() - start_usec) >= LOAD_BUDGET_USEC)):
+			cjob["next_idx"] = idx
+			return false
+		var it: Dictionary = items[idx]
+		idx += 1
+		var ptype: String = str(it["type"])
+		var scn: PackedScene = _prop_scene_cache.get(ptype, null)
+		if scn == null:
+			continue
+		var px: float = float(it["x"])
+		var pz: float = float(it["z"])
+		var p_dir: Vector3 = (c_dir * PLANET_RADIUS + c_basis.x * px + c_basis.z * pz).normalized()
+		var p_surf: Vector3 = biome_manager.get_planet_surface_pos(p_dir) - p_dir * float(it.get("sink", 0.04))
+		var p_norm: Vector3 = p_dir
+		var p_fwd: Vector3 = (c_basis.z - p_norm * c_basis.z.dot(p_norm)).normalized()
+		var p_right: Vector3 = p_norm.cross(p_fwd).normalized()
+		var p_basis := Basis(p_right, p_norm, p_right.cross(p_norm).normalized()).rotated(p_norm, float(it.get("yaw", 0.0)))
+		var world_xf := Transform3D(p_basis, p_surf)
+		var inst := scn.instantiate() as Node3D
+		if inst == null:
+			continue
+		camp_node.add_child(inst)
+		inst.global_transform = world_xf
+		_configure_loose_prop_visuals(inst, ptype)
+		var b_spec: Array = _prop_box_spec(ptype)
+		var prop_rec: Dictionary = {
+			"type": ptype,
+			"node": inst,
+			"pos": p_surf,
+			"xf": inst.global_transform,
+			"box_spec": b_spec,
+			"hp": float(it.get("hp", 120.0)),
+			"broken": false,
+			"body": null,
+		}
+		_attach_prop_collider(inst, ptype, prop_rec)
+		props_out.append(prop_rec)
+		if ptype == "camp_fire_pit":
+			var fire_light := OmniLight3D.new()
+			fire_light.name = "CampfireLight"
+			fire_light.position = Vector3(0.0, 0.55, 0.0)
+			fire_light.light_color = Color(1.0, 0.54, 0.20)
+			fire_light.light_energy = 2.8
+			fire_light.omni_range = 16.0
+			fire_light.omni_attenuation = 1.4
+			inst.add_child(fire_light)
+			var ember_mi := MeshInstance3D.new()
+			var ember_sph := SphereMesh.new()
+			ember_sph.radius = 0.24
+			ember_sph.height = 0.22
+			ember_mi.mesh = ember_sph
+			ember_mi.position = Vector3(0.0, 0.16, 0.0)
+			ember_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var ember_mat := StandardMaterial3D.new()
+			ember_mat.albedo_color = Color(1.0, 0.38, 0.08)
+			ember_mat.emission_enabled = true
+			ember_mat.emission = Color(1.0, 0.45, 0.10)
+			ember_mat.emission_energy_multiplier = 3.8
+			ember_mi.material_override = ember_mat
+			inst.add_child(ember_mi)
+		spawned_here += 1
+
+	cjob["next_idx"] = idx
+	if idx < items.size():
+		return false
+
+	var patrol_pts: Array[Vector3] = []
+	for p_ang in [0.0, 1.25, 2.51, 3.77, 5.02]:
+		var pr_m: float = 6.2 if int(p_ang * 10.0) % 2 == 0 else 10.8
+		var gx: float = cos(p_ang) * pr_m
+		var gz: float = sin(p_ang) * pr_m
+		var g_dir: Vector3 = (c_dir * PLANET_RADIUS + c_basis.x * gx + c_basis.z * gz).normalized()
+		patrol_pts.append(biome_manager.get_planet_surface_pos(g_dir) + g_dir * 0.06)
+
+	var entry: Dictionary = {
+		"spec": camp_spec,
+		"node": camp_node,
+		"props": props_out,
+		"patrol_points": patrol_pts,
+		"center_pos": surf,
+		"dir": c_dir,
+	}
+	active_camps[camp_id] = entry
+	camp_loaded.emit(camp_id, entry)
+	return true
+
+func _spawn_looter_camp(camp_spec: Dictionary) -> void:
+	var cjob := _create_camp_job(camp_spec)
+	_step_camp_job(cjob, Time.get_ticks_usec(), true)
 
 func _damage_settlement_prop(prop_rec: Dictionary, raw_dmg: float, hit_pos: Vector3, imp_speed: float = 10.0) -> Dictionary:
 	if bool(prop_rec.get("broken", false)):
@@ -1249,7 +1589,7 @@ func _damage_settlement_prop(prop_rec: Dictionary, raw_dmg: float, hit_pos: Vect
 		var fx_pool = _get_fx_pool()
 		if fx_pool != null:
 			var minfo: Dictionary = _extract_prop_mesh_info(ptype)
-			if not minfo.is_empty() and ptype != "arch" and ptype != "crystal" and ptype != "fountain":
+			if not minfo.is_empty() and ptype not in ["arch", "crystal", "fountain", "camp_watchtower", "camp_raider_tent", "camp_stylized_tent", "camp_fire_pit", "camp_palisade"]:
 				var p_xf: Transform3D = prop_rec.get("xf", Transform3D(Basis.IDENTITY, p_pos))
 				var b_sp: Array = prop_rec.get("box_spec", _prop_box_spec(ptype))
 				var half_ex: Vector3 = (b_sp[0] as Vector3) * 0.5
@@ -1284,6 +1624,8 @@ func _damage_settlement_prop(prop_rec: Dictionary, raw_dmg: float, hit_pos: Vect
 				audio_mgr_ref.play_explosion_sfx(p_pos)
 			if zombie_mgr_ref and is_instance_valid(zombie_mgr_ref) and zombie_mgr_ref.has_method("apply_explosion_damage"):
 				zombie_mgr_ref.apply_explosion_damage(p_pos, 9.0, 260.0)
+			if npc_mgr_ref and is_instance_valid(npc_mgr_ref) and npc_mgr_ref.has_method("apply_explosion_damage"):
+				npc_mgr_ref.apply_explosion_damage(p_pos, 9.0, 260.0)
 			apply_explosion_damage(p_pos, 9.0, 260.0)
 			_barrel_chain_depth = maxi(0, _barrel_chain_depth - 1)
 
@@ -1402,6 +1744,15 @@ func apply_explosion_damage(impact_pos: Vector3, blast_radius: float, base_damag
 				var pres: Dictionary = _damage_settlement_prop(pr, base_damage, pr_pos)
 				if bool(pres.get("broken", false)):
 					pieces_broken += 1
+	for cpid in active_camps.keys():
+		for pr in active_camps[cpid].get("props", []):
+			if bool(pr.get("broken", false)):
+				continue
+			var pr_pos: Vector3 = pr.get("pos", Vector3.ZERO)
+			if pr_pos.length_squared() > 1.0 and pr_pos.distance_to(impact_pos) <= blast_radius + 1.5:
+				var pres: Dictionary = _damage_settlement_prop(pr, base_damage, pr_pos)
+				if bool(pres.get("broken", false)):
+					pieces_broken += 1
 
 	return {
 		"hit": (modules_hit > 0 or b_hits > 0 or pieces_broken > 0),
@@ -1467,6 +1818,19 @@ func apply_vehicle_impact(impact_pos: Vector3, speed_kmh: float, dv_mag: float) 
 						light_smash_cnt += 1
 	for rid in active_roadside.keys():
 		for pr in active_roadside[rid].get("props", []):
+			if bool(pr.get("broken", false)):
+				continue
+			var pr_pos: Vector3 = pr.get("pos", Vector3.ZERO)
+			if pr_pos.length_squared() > 1.0 and pr_pos.distance_to(impact_pos) <= 2.8:
+				var pres: Dictionary = _damage_settlement_prop(pr, dmg, impact_pos, speed_kmh * 0.28)
+				if bool(pres.get("hit", false)):
+					hit_any = true
+				if bool(pres.get("broken", false)):
+					broken_cnt += 1
+					if str(pres.get("mass_tier", "light")) == "light":
+						light_smash_cnt += 1
+	for cpid in active_camps.keys():
+		for pr in active_camps[cpid].get("props", []):
 			if bool(pr.get("broken", false)):
 				continue
 			var pr_pos: Vector3 = pr.get("pos", Vector3.ZERO)

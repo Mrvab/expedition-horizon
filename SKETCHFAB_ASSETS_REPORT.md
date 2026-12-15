@@ -62,6 +62,37 @@ This report documents the replacement and complete upgrade of all foliage, trees
 
 ---
 
+## 🧑‍🤝‍🧑 Humanoid NPC Character Assets (Mixamo Retargeted, CC-BY 4.0)
+
+All NPC assets live under `assets/models/npcs/` and were retargeted in Blender 5.2.1 LTS (`blender_scripts/build_npc_characters.py`) to Mixamo rigs (`mixamorig_*`) with 13 animations (`Idle`, `Walk`, `Run`, `MeleeIdle`, `MeleeAttackH`, `MeleeAttackD`, `PistolIdle`, `PistolShoot`, `RifleIdle`, `RifleShootRapid`, `RifleReload`, `HitReact`, `Death`) and full `ATTRIBUTION.md`:
+
+| Role & File | Sketchfab Source Title | Author | License | Metrics & Skeleton |
+| :--- | :--- | :--- | :--- | :--- |
+| **Neutral Settler (Male)** (`npc_neutral.glb`) | [.Fuse Civilian 1](https://sketchfab.com/3d-models/fuse-civilian-1-6fc4bddf4d364e6b9fa2f050011e03ce) | livrosparacriancas | [CC-BY 4.0](http://creativecommons.org/licenses/by/4.0/) | 9,717 verts / 10,000 tris, 65 bones, 1.76m |
+| **Neutral Settler (Female)** (`npc_neutral_woman.glb`) | [.Fuse Woman 1](https://sketchfab.com/3d-models/fuse-woman-1-c6436897da494b4e8e1f8188aea620c6) | livrosparacriancas | [CC-BY 4.0](http://creativecommons.org/licenses/by/4.0/) | 7,018 verts / 10,000 tris, 65 bones, 1.70m |
+| **Helper Peacekeeper** (`npc_helper.glb`) | [Security Guard – Rigged 3D Model](https://sketchfab.com/3d-models/security-guard-rigged-3d-model-1e3307732bbf4453b30f021bfec5bcaf) | qsardor57913 | [CC-BY 4.0](http://creativecommons.org/licenses/by/4.0/) | 6,760 verts / 10,000 tris, 65 bones, 1.79m |
+| **Looter Raider** (`npc_looter.glb`) | [Punk Character Low Poly Stylized Eco Topology](https://sketchfab.com/3d-models/punk-character-low-poly-stylized-eco-topology-171f3928bad54956a4c51c58c4b97fd5) | Ares.Badsector | [CC-BY 4.0](http://creativecommons.org/licenses/by/4.0/) | 9,089 verts / 10,000 tris, 78 bones, 1.78m |
+| **Looter Scavenger** (`npc_looter_variant.glb`) | [Prisoner Hostage Low Poly Character](https://sketchfab.com/3d-models/prisoner-hostage-low-poly-character-dae7e2ff73cd4ece8d7655d1f4fcbb1b) | 00amza | [CC-BY 4.0](http://creativecommons.org/licenses/by/4.0/) | 1,571 verts / 2,283 tris, 57 bones, 1.76m |
+
+---
+
+## ⛺ Biome Looter Camp Props & Fortifications (CC-BY 4.0)
+
+Normalized metric-scale, origin-grounded camp structures live under `assets/models/camps/` (`blender_scripts/build_camp_assets.py`) with `ATTRIBUTION.md`:
+
+| Camp Asset File | Sketchfab Source Title | Author | License | Dimensions (m) | Role in Looter Camps |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`camp_raider_tent.glb`** | [Jungle Tent](https://sketchfab.com/3d-models/jungle-tent-52332b0f55f24c739215342954e49f54) | SyntheticMN | [CC-BY 4.0](http://creativecommons.org/licenses/by/4.0/) | 5.94 x 2.05 x 2.67 | Field shelter tent around campfires |
+| **`camp_stylized_tent.glb`** | [Stylized Tent](https://sketchfab.com/3d-models/stylized-tent-e5a32b9c07a941f78411bd1145f85fdf) | csabat3D | [CC-BY 4.0](http://creativecommons.org/licenses/by/4.0/) | 2.63 x 2.55 x 3.53 | Peaked officer / scout tent |
+| **`camp_watchtower.glb`** | [Guard Tower [Free Asset]](https://sketchfab.com/3d-models/guard-tower-free-asset-963071f5fe404970a40b166bcee430b8) | Lex713 | [CC-BY 4.0](http://creativecommons.org/licenses/by/4.0/) | 3.54 x 6.80 x 3.22 | Perimeter raider lookout tower |
+| **`camp_fire_pit.glb`** | [Camp Fire](https://sketchfab.com/3d-models/camp-fire-ebb469d5ea764316b3f443e22efa94c0) | madking | [CC-BY 4.0](http://creativecommons.org/licenses/by/4.0/) | 1.93 x 1.90 x 1.92 | Stone-ring campfire with cooking tripod & pot |
+| **`camp_palisade.glb`** | [Low Poly Camp Kit](https://sketchfab.com/3d-models/low-poly-camp-kit-2956e8c9289c43149ffc97ec522d58b2) | HenryBoadle | [CC-BY 4.0](http://creativecommons.org/licenses/by/4.0/) | 3.21 x 2.35 x 0.42 | Timber defensive wall panels around camp arc |
+| **`camp_barricade.glb`** | [Low Poly Camp Kit](https://sketchfab.com/3d-models/low-poly-camp-kit-2956e8c9289c43149ffc97ec522d58b2) | HenryBoadle | [CC-BY 4.0](http://creativecommons.org/licenses/by/4.0/) | 1.57 x 1.45 x 1.14 | Spiked stake barricades providing cover |
+| **`camp_woodpile.glb`** | [Low Poly Camp Kit](https://sketchfab.com/3d-models/low-poly-camp-kit-2956e8c9289c43149ffc97ec522d58b2) | HenryBoadle | [CC-BY 4.0](http://creativecommons.org/licenses/by/4.0/) | 1.25 x 0.80 x 0.93 | Firewood & supply clutter near camp center |
+| **`camp_table.glb`** | [Low Poly Camp Kit](https://sketchfab.com/3d-models/low-poly-camp-kit-2956e8c9289c43149ffc97ec522d58b2) | HenryBoadle | [CC-BY 4.0](http://creativecommons.org/licenses/by/4.0/) | 2.12 x 0.85 x 0.65 | Salvage table inside raider bivouacs |
+
+---
+
 ## 🏛️ Discovered Landmarks & POI Registry
 
 The Cartographer's Survey Map (`M` key) tracks all 10 canonical landmarks across the world:

@@ -12,6 +12,7 @@ const BiomeManagerClass = preload("res://scripts/world/biome_manager.gd")
 const WeaponCatalogClass = preload("res://scripts/weapons/weapon_catalog.gd")
 const WeaponPoseModifierClass = preload("res://scripts/weapons/weapon_pose_modifier.gd")
 const ZombieCharacterClass = preload("res://scripts/enemies/zombie_character.gd")
+const NPCCharacterClass = preload("res://scripts/npcs/npc_character.gd")
 const CHARACTER_MODEL_PATH: String = "res://assets/models/player/mechanic_character.glb"
 
 ## Duck-type identifier used by VehicleCamera and GameHUD.
@@ -145,6 +146,7 @@ var combat_input_enabled: bool = true
 var is_active_on_foot: bool = true
 var biome_mgr_ref: RefCounted = null
 var zombie_mgr_ref: Node = null
+var npc_mgr_ref: Node = null
 var audio_mgr_ref: Node = null
 var hud_ref: Node = null
 var weapon_fx_ref: Node3D = null
@@ -164,6 +166,16 @@ var is_inside_building: bool = false
 var is_inside_safehouse: bool = false
 var _sniper_fp_hidden: bool = false
 var _interior_fp_hidden: bool = false
+var _cached_terrain_pos: Vector3 = Vector3(999999, 999999, 999999)
+var _cached_terrain_h: float = 0.0
+var _terrain_q_timer: float = 0.0
+var _last_biome_q_pos: Vector3 = Vector3(999999, 999999, 999999)
+var _cached_aim_point: Vector3 = Vector3.ZERO
+var _last_aim_origin: Vector3 = Vector3(999999, 999999, 999999)
+var _aim_cache_timer: float = 0.0
+var _stand_cap: CapsuleShape3D = null
+var _stand_query: PhysicsShapeQueryParameters3D = null
+var _step_k_col: KinematicCollision3D = null
 
 func set_base_build_refs(p_bbm: Node, p_dn: Node = null, _p_zm: Node = null, _p_hud: Node = null) -> void:
 	base_build_mgr_ref = p_bbm
@@ -411,6 +423,9 @@ func set_biome_manager(bm: RefCounted) -> void:
 
 func set_zombie_manager(zm: Node) -> void:
 	zombie_mgr_ref = zm
+
+func set_npc_manager(nm: Node) -> void:
+	npc_mgr_ref = nm
 
 func set_audio_manager(am: Node) -> void:
 	audio_mgr_ref = am
@@ -727,15 +742,17 @@ func _can_stand_up() -> bool:
 	if not space_state:
 		return true
 	var planet_up: Vector3 = global_position.normalized() if global_position.length_squared() > 1.0 else Vector3.UP
-	var cap := CapsuleShape3D.new()
-	cap.radius = 0.28
-	cap.height = standing_capsule_height - 0.16
-	var query := PhysicsShapeQueryParameters3D.new()
-	query.shape = cap
-	query.collision_mask = 1
-	query.exclude = [get_rid()]
-	query.transform = Transform3D(global_transform.basis, global_position + planet_up * (standing_capsule_height * 0.5 + 0.08))
-	var hits: Array[Dictionary] = space_state.intersect_shape(query, 1)
+	if _stand_cap == null:
+		_stand_cap = CapsuleShape3D.new()
+		_stand_cap.radius = 0.28
+	_stand_cap.height = standing_capsule_height - 0.16
+	if _stand_query == null:
+		_stand_query = PhysicsShapeQueryParameters3D.new()
+		_stand_query.shape = _stand_cap
+		_stand_query.collision_mask = 1
+		_stand_query.exclude = [get_rid()]
+	_stand_query.transform = Transform3D(global_transform.basis, global_position + planet_up * (standing_capsule_height * 0.5 + 0.08))
+	var hits: Array[Dictionary] = space_state.intersect_shape(_stand_query, 1)
 	return hits.is_empty()
 
 func _query_terrain_normal(planet_up: Vector3) -> Vector3:
@@ -951,7 +968,10 @@ func _physics_process(delta: float) -> void:
 	if move_dir.length() > 1.0:
 		move_dir = move_dir.normalized()
 
-	# 3. Query spherical ground height & water level
+	# 3. Query spherical ground height & water level (spatially & temporally cached)
+	_terrain_q_timer = maxf(0.0, _terrain_q_timer - delta)
+	_aim_cache_timer = maxf(0.0, _aim_cache_timer - delta)
+	var cur_pos: Vector3 = global_position
 	var planet_r: float = BiomeManagerClass.PLANET_RADIUS
 	var water_r: float = planet_r + BiomeManagerClass.WATER_LEVEL
 	var ground_r: float = 0.0
@@ -963,13 +983,18 @@ func _physics_process(delta: float) -> void:
 		if "WATER_LEVEL" in biome_mgr_ref:
 			water_r = planet_r + biome_mgr_ref.WATER_LEVEL
 		if biome_mgr_ref.has_method("get_height_3d"):
-			ground_r = planet_r + biome_mgr_ref.get_height_3d(planet_up)
+			if _terrain_q_timer <= 0.0 or _cached_terrain_pos.distance_squared_to(cur_pos) > 0.20:
+				_cached_terrain_h = biome_mgr_ref.get_height_3d(planet_up)
+				_cached_terrain_pos = cur_pos
+				_terrain_q_timer = 0.20
+			ground_r = planet_r + _cached_terrain_h
 			has_terrain_query = true
 
-	var cur_r: float = global_position.length()
+	var cur_r: float = cur_pos.length()
 	is_in_water = has_terrain_query and (cur_r < water_r - 0.65)
-	if biome_mgr_ref and biome_mgr_ref.has_method("get_biome_weights_3d"):
-		var bw: Dictionary = biome_mgr_ref.get_biome_weights_3d(planet_up)
+	if biome_mgr_ref and _last_biome_q_pos.distance_squared_to(cur_pos) > 4.0 and biome_mgr_ref.has_method("get_biome_weights_3d"):
+		_last_biome_q_pos = cur_pos
+		var bw: Dictionary = biome_mgr_ref.get_biome_weights_3d(planet_up, _cached_terrain_h) if biome_mgr_ref is BiomeManagerClass else biome_mgr_ref.get_biome_weights_3d(planet_up)
 		if float(bw.get("glacier", 0.0)) > 0.30:
 			current_track_surface = 3
 		elif float(bw.get("jungle", 0.0)) > 0.40:
@@ -1266,25 +1291,33 @@ func _physics_process(delta: float) -> void:
 	var true_fwd: Vector3 = planet_up.cross(r_orth).normalized()
 	global_transform.basis = Basis(r_orth, planet_up, -true_fwd).orthonormalized()
 
-	# 7. Integrate character body physics
-	velocity = v_tang + planet_up * v_radial
-	move_and_slide()
+	# 7. Integrate character body physics with automatic curb/stair step-climbing
+	if is_on_floor() and not is_crouching and not is_sliding:
+		move_with_step(v_tang + planet_up * v_radial, delta, planet_up, 0.36)
+	else:
+		velocity = v_tang + planet_up * v_radial
+		move_and_slide()
 
 	# 8. Prevent terrain fall-through during async chunk streaming or steep drops
 	var post_pos: Vector3 = global_position
 	var post_up: Vector3 = post_pos.normalized() if post_pos.length_squared() > 1.0 else Vector3.UP
+	var post_ground_r: float = ground_r
 	var clamped_to_ground: bool = false
 	if has_terrain_query:
-		var post_ground_r: float = planet_r + biome_mgr_ref.get_height_3d(post_up)
+		if post_pos.distance_squared_to(_cached_terrain_pos) > 0.02:
+			_cached_terrain_h = biome_mgr_ref.get_height_3d(post_up)
+			_cached_terrain_pos = post_pos
+		post_ground_r = planet_r + _cached_terrain_h
 		if post_pos.length() < post_ground_r:
 			global_position = post_up * post_ground_r
 			var rad_v: float = velocity.dot(post_up)
 			if rad_v < 0.0:
 				velocity -= post_up * rad_v
+			_cached_terrain_pos = global_position
 			clamped_to_ground = true
 
 	# 9. Update post-move kinematic flags, landing detection & animations
-	var final_up: Vector3 = global_position.normalized() if global_position.length_squared() > 1.0 else Vector3.UP
+	var final_up: Vector3 = post_up
 	var final_rad_v: float = velocity.dot(final_up)
 	var final_tang: Vector3 = velocity - final_up * final_rad_v
 	var final_horiz_speed: float = final_tang.length()
@@ -1294,7 +1327,7 @@ func _physics_process(delta: float) -> void:
 
 	var grounded_now: bool = false
 	if _force_airborne_timer <= 0.0:
-		grounded_now = is_on_floor() or clamped_to_ground or (has_terrain_query and global_position.length() <= (planet_r + biome_mgr_ref.get_height_3d(final_up)) + 0.14 and final_rad_v <= 0.25)
+		grounded_now = is_on_floor() or clamped_to_ground or (has_terrain_query and global_position.length() <= post_ground_r + 0.14 and final_rad_v <= 0.25)
 
 	is_in_air = not grounded_now and not is_in_water
 	is_dashing = (move_state == MoveState.DASH)
@@ -1348,6 +1381,93 @@ func _physics_process(delta: float) -> void:
 	_update_locomotion_animation(delta, final_horiz_speed, grounded_now)
 	_update_weapon_pose_state(final_horiz_speed, grounded_now)
 	stats_updated.emit(speed_kmh, 0.0, 1, is_sliding)
+
+## Moves CharacterBody3D smoothly up small threshold/porch steps & stairs (<= max_step)
+## when horizontal progress is impeded at foot level.
+func move_with_step(vel: Vector3, dt: float, up_dir: Vector3, max_step: float = 0.36) -> void:
+	var start_pos: Vector3 = global_position
+	velocity = vel
+	move_and_slide()
+	var tang_vel: Vector3 = vel.slide(up_dir)
+	if tang_vel.length_squared() < 0.04 or max_step <= 0.01:
+		return
+	var actual_tang_dist: float = (global_position - start_pos).slide(up_dir).length()
+	var expected_dist: float = tang_vel.length() * maxf(dt, 0.008)
+	if actual_tang_dist >= expected_dist * 0.72:
+		return
+	var hit_low_step: bool = false
+	for ci in range(get_slide_collision_count()):
+		var kc := get_slide_collision(ci)
+		if absf(kc.get_normal().dot(up_dir)) < 0.78:
+			var rel_h: float = (kc.get_position() - start_pos).dot(up_dir)
+			if rel_h >= -0.25 and rel_h <= max_step + 0.06:
+				hit_low_step = true
+				break
+	if _step_k_col == null:
+		_step_k_col = KinematicCollision3D.new()
+	if not hit_low_step:
+		var probe_xf := Transform3D(global_transform.basis, start_pos)
+		if test_move(probe_xf, tang_vel.normalized() * maxf(expected_dist * 1.4, 0.10), _step_k_col):
+			if absf(_step_k_col.get_normal().dot(up_dir)) < 0.78:
+				var rel_h: float = (_step_k_col.get_position() - start_pos).dot(up_dir)
+				if rel_h >= -0.25 and rel_h <= max_step + 0.06:
+					hit_low_step = true
+		elif actual_tang_dist < expected_dist * 0.25:
+			# Recover when move_and_slide stalls on a flat coplanar floor seam
+			hit_low_step = true
+	if not hit_low_step:
+		return
+
+	var post_slide_pos: Vector3 = global_position
+	var post_slide_vel: Vector3 = velocity
+	global_position = start_pos
+
+	var up_motion: Vector3 = up_dir * max_step
+	if test_move(global_transform, up_motion, _step_k_col):
+		var safe_up: float = _step_k_col.get_travel().length()
+		if safe_up < 0.06:
+			global_position = post_slide_pos
+			velocity = post_slide_vel
+			return
+		global_position += up_dir * maxf(0.0, safe_up - 0.01)
+	else:
+		global_position += up_motion
+
+	var up_pos: Vector3 = global_position
+	var fwd_motion: Vector3 = tang_vel * maxf(dt, 0.016)
+	if test_move(global_transform, fwd_motion, _step_k_col):
+		global_position += _step_k_col.get_travel()
+	else:
+		global_position += fwd_motion
+
+	var stepped_tang_dist: float = (global_position - start_pos).slide(up_dir).length()
+	if stepped_tang_dist <= actual_tang_dist + 0.005:
+		global_position = post_slide_pos
+		velocity = post_slide_vel
+		return
+
+	var down_motion: Vector3 = -up_dir * (max_step * 1.45)
+	if test_move(global_transform, down_motion, _step_k_col):
+		var down_travel: Vector3 = _step_k_col.get_travel()
+		var dn_dot: float = _step_k_col.get_normal().dot(up_dir)
+		var landing_valid: bool = dn_dot >= 0.62
+		if not landing_valid and dn_dot >= 0.30:
+			# Rounded capsule bottom grazing a sharp step edge: verify flat step top slightly ahead
+			var tang_dir: Vector3 = tang_vel.normalized()
+			var xf_ahead := Transform3D(global_transform.basis, up_pos)
+			var ahead_hit: bool = test_move(xf_ahead, tang_dir * 0.16, _step_k_col)
+			var ahead_travel: Vector3 = _step_k_col.get_travel() if ahead_hit else (tang_dir * 0.16)
+			if not ahead_hit or ahead_travel.length() >= 0.10:
+				var xf_drop := xf_ahead.translated(ahead_travel)
+				if test_move(xf_drop, down_motion, _step_k_col) and _step_k_col.get_normal().dot(up_dir) >= 0.62:
+					landing_valid = true
+		if landing_valid:
+			global_position += down_travel
+			velocity = post_slide_vel.slide(up_dir)
+			return
+
+	global_position = post_slide_pos
+	velocity = post_slide_vel
 
 func _start_slide(v_tang: Vector3, move_dir: Vector3, planet_up: Vector3) -> void:
 	if v_tang.length_squared() > 0.25:
@@ -1539,8 +1659,13 @@ func _update_weapon_pose_state(horiz_speed: float, grounded_now: bool) -> void:
 
 	if is_firearm and not sprint_relaxed and not is_reloading and skeleton and not _sniper_hidden:
 		var planet_up: Vector3 = global_position.normalized() if global_position.length_squared() > 1.0 else Vector3.UP
-		var aim_info: Dictionary = _query_camera_aim_point(cfg, planet_up)
-		var aim_pt: Vector3 = aim_info["aim_point"]
+		var aim_pt: Vector3 = _cached_aim_point
+		if is_aiming or _aim_cache_timer <= 0.0 or _cached_aim_point == Vector3.ZERO or _last_aim_origin.distance_squared_to(global_position) > 4.0:
+			var aim_info: Dictionary = _query_camera_aim_point(cfg, planet_up)
+			aim_pt = aim_info["aim_point"]
+			_cached_aim_point = aim_pt
+			_last_aim_origin = global_position
+			_aim_cache_timer = 0.066
 		weapon_pose_modifier.aim_target_skel = skeleton.to_local(aim_pt)
 		weapon_pose_modifier.has_aim_target_skel = true
 	else:
@@ -1559,6 +1684,10 @@ func _try_fire_weapon() -> bool:
 		attack_triggered.emit()
 		if zombie_mgr_ref and zombie_mgr_ref.has_method("perform_player_shove"):
 			zombie_mgr_ref.perform_player_shove(pos, facing_dir, planet_up)
+		if npc_mgr_ref and npc_mgr_ref.has_method("perform_player_shove"):
+			var shoved_npcs: int = npc_mgr_ref.perform_player_shove(pos, facing_dir, planet_up, self)
+			if shoved_npcs > 0 and hud_ref and hud_ref.has_method("show_hitmarker"):
+				hud_ref.show_hitmarker(false)
 		return true
 
 	if kind == "melee":
@@ -1634,6 +1763,21 @@ func _apply_melee_cleave(origin_pos: Vector3, swing_dir: Vector3, planet_up: Vec
 			bool(cfg.get("one_shot_kill", false))
 		)
 		if hits > 0 and hud_ref and hud_ref.has_method("show_hitmarker"):
+			hud_ref.show_hitmarker(true)
+	if npc_mgr_ref and npc_mgr_ref.has_method("perform_melee_attack"):
+		var npc_hits: int = npc_mgr_ref.perform_melee_attack(
+			origin_pos,
+			swing_dir,
+			planet_up,
+			float(cfg.get("damage", 95.0)),
+			float(cfg.get("melee_range", 3.25)),
+			float(cfg.get("melee_arc_dot", -0.15)),
+			float(cfg.get("knockback", 13.5)),
+			bool(cfg.get("one_shot_kill", false)),
+			self
+		)
+		hits += npc_hits
+		if npc_hits > 0 and hud_ref and hud_ref.has_method("show_hitmarker"):
 			hud_ref.show_hitmarker(true)
 
 	# Fire Axe chops trees/rocks and carves ground gashes
@@ -1778,7 +1922,8 @@ func _execute_firearm_shot(cfg: Dictionary, planet_up: Vector3) -> void:
 				biome_mgr_ref,
 				audio_mgr_ref,
 				camera_ref,
-				excl_rids
+				excl_rids,
+				npc_mgr_ref
 			)
 		return
 
@@ -1795,6 +1940,7 @@ func _execute_firearm_shot(cfg: Dictionary, planet_up: Vector3) -> void:
 
 	var any_hit: bool = false
 	var any_kill: bool = false
+	var last_impact_pos: Vector3 = muzzle_pos + base_dir * 25.0
 
 	for _pi in range(pellets):
 		var shot_dir: Vector3 = base_dir
@@ -1815,6 +1961,7 @@ func _execute_firearm_shot(cfg: Dictionary, planet_up: Vector3) -> void:
 			var hit: Dictionary = space_state.intersect_ray(q)
 			if not hit.is_empty():
 				hit_pos = hit["position"]
+				last_impact_pos = hit_pos
 				var col_obj: Object = hit.get("collider")
 				if col_obj is ZombieCharacterClass:
 					var z := col_obj as ZombieCharacterClass
@@ -1826,6 +1973,18 @@ func _execute_firearm_shot(cfg: Dictionary, planet_up: Vector3) -> void:
 								any_kill = true
 					if weapon_fx_ref:
 						weapon_fx_ref.spawn_impact_burst(hit_pos, Color(0.95, 0.22, 0.16), 0.28 if one_shot else 0.20)
+					if audio_mgr_ref and audio_mgr_ref.has_method("play_bullet_impact_sfx"):
+						audio_mgr_ref.play_bullet_impact_sfx(hit_pos, true, false)
+				elif col_obj is NPCCharacterClass:
+					var npc := col_obj as NPCCharacterClass
+					if npc_mgr_ref and npc_mgr_ref.has_method("apply_projectile_hit"):
+						var nres: Dictionary = npc_mgr_ref.apply_projectile_hit(npc, hit_pos, shot_dir, dmg, kb, one_shot, true, self)
+						if bool(nres.get("hit", false)):
+							any_hit = true
+							if bool(nres.get("killed", false)):
+								any_kill = true
+					if weapon_fx_ref:
+						weapon_fx_ref.spawn_impact_burst(hit_pos, Color(0.95, 0.22, 0.16), 0.26 if one_shot else 0.19)
 					if audio_mgr_ref and audio_mgr_ref.has_method("play_bullet_impact_sfx"):
 						audio_mgr_ref.play_bullet_impact_sfx(hit_pos, true, false)
 				else:
@@ -1873,5 +2032,7 @@ func _execute_firearm_shot(cfg: Dictionary, planet_up: Vector3) -> void:
 			var t_dur: float = 0.14 if one_shot else 0.08
 			weapon_fx_ref.spawn_tracer(muzzle_pos, hit_pos, tracer_col, t_rad, t_dur)
 
+	if not any_hit and npc_mgr_ref and npc_mgr_ref.has_method("notify_player_shot_near"):
+		npc_mgr_ref.notify_player_shot_near(last_impact_pos, muzzle_pos)
 	if any_hit and hud_ref and hud_ref.has_method("show_hitmarker"):
 		hud_ref.show_hitmarker(any_kill)

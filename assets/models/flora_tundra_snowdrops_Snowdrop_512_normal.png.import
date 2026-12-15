@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://qdrevrnwfg53"
-path="res://.godot/imported/flora_tundra_snowdrops_Snowdrop_512_normal.png-c0ae25ab9b84bdbbd7e8b007ce922c8c.ctex"
+path.s3tc="res://.godot/imported/flora_tundra_snowdrops_Snowdrop_512_normal.png-c0ae25ab9b84bdbbd7e8b007ce922c8c.s3tc.ctex"
+path.etc2="res://.godot/imported/flora_tundra_snowdrops_Snowdrop_512_normal.png-c0ae25ab9b84bdbbd7e8b007ce922c8c.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "fb2b73bff042b4cfb767004cd8b726c7"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/flora_tundra_snowdrops_Snowdrop_512_normal.png"
-dest_files=["res://.godot/imported/flora_tundra_snowdrops_Snowdrop_512_normal.png-c0ae25ab9b84bdbbd7e8b007ce922c8c.ctex"]
+dest_files=["res://.godot/imported/flora_tundra_snowdrops_Snowdrop_512_normal.png-c0ae25ab9b84bdbbd7e8b007ce922c8c.s3tc.ctex", "res://.godot/imported/flora_tundra_snowdrops_Snowdrop_512_normal.png-c0ae25ab9b84bdbbd7e8b007ce922c8c.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

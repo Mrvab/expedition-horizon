@@ -49,7 +49,7 @@ BUILDING_SPECS = [
         "display_name": "Hearth Log Cabin",
         "roles": ["village"],
         "biomes": ["mountain", "glacier", "jungle"],
-        "target_h": 4.4,
+        "target_h": 5.25,
         "stories": 1,
         "max_tris": 18000,
         "exclude": (),
@@ -83,7 +83,7 @@ BUILDING_SPECS = [
         "display_name": "Rustic Timber Farmhouse",
         "roles": ["village"],
         "biomes": ["mountain", "jungle", "foothills"],
-        "target_h": 5.2,
+        "target_h": 6.50,
         "stories": 1,
         "max_tris": 18000,
         "exclude": (),
@@ -162,7 +162,7 @@ BUILDING_SPECS = [
         "display_name": "Sandstone Field Shelter",
         "roles": ["village", "city"],
         "biomes": ["foothills"],
-        "target_h": 4.2,
+        "target_h": 4.95,
         "stories": 1,
         "max_tris": 12000,
         "exclude": (),
@@ -382,11 +382,29 @@ def compress_images_and_sanitize_materials(max_tex_dim=512, force_double_sided=T
             nt = mat.node_tree
             bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
             if bsdf:
-                bsdf.inputs["Metallic"].default_value = min(0.25, bsdf.inputs["Metallic"].default_value)
-                if not bsdf.inputs["Roughness"].is_linked:
-                    bsdf.inputs["Roughness"].default_value = max(0.72, bsdf.inputs["Roughness"].default_value)
+                em_sock = bsdf.inputs.get("Emission Color") or bsdf.inputs.get("Emission")
+                bc_sock = bsdf.inputs["Base Color"]
+                # Rescue emissive-baked materials (e.g., duplex_building) whose albedo is pure black
+                bc_dv = bc_sock.default_value
+                bc_lum = 0.299 * bc_dv[0] + 0.587 * bc_dv[1] + 0.114 * bc_dv[2]
+                if (not bc_sock.is_linked) and bc_lum < 0.05 and em_sock is not None and em_sock.is_linked:
+                    src_node = em_sock.links[0].from_node
+                    src_out = em_sock.links[0].from_socket
+                    nt.links.new(src_out, bc_sock)
+                    for lk in list(em_sock.links):
+                        nt.links.remove(lk)
+                    if "Emission Strength" in bsdf.inputs:
+                        bsdf.inputs["Emission Strength"].default_value = 0.0
+
+                if is_glass:
+                    bsdf.inputs["Metallic"].default_value = min(0.15, bsdf.inputs["Metallic"].default_value)
+                    bsdf.inputs["Roughness"].default_value = min(0.25, max(0.08, bsdf.inputs["Roughness"].default_value))
+                else:
+                    bsdf.inputs["Metallic"].default_value = min(0.25, bsdf.inputs["Metallic"].default_value)
+                    if not bsdf.inputs["Roughness"].is_linked:
+                        bsdf.inputs["Roughness"].default_value = max(0.72, bsdf.inputs["Roughness"].default_value)
                 if "Specular IOR Level" in bsdf.inputs:
-                    bsdf.inputs["Specular IOR Level"].default_value = 0.25
+                    bsdf.inputs["Specular IOR Level"].default_value = 0.85 if is_glass else 0.25
                 if bsdf.inputs["Base Color"].is_linked:
                     src = bsdf.inputs["Base Color"].links[0].from_node
                     if src.type == "TEX_IMAGE" and src.image and image_has_cutout_alpha(src.image):
@@ -643,6 +661,51 @@ def scan_walkable_and_openings(obj):
         wall_depths.sort()
         outer_wall_d = wall_depths[max(0, int(len(wall_depths) * 0.25))] if wall_depths else 1.3
 
+        def _ray_clear(bx_c, by_c, out_vec):
+            in_vec = Vector((-out_vec[0], -out_vec[1], 0.0))
+            out_w = Vector((out_vec[0], out_vec[1], 0.0))
+            lat_vec = Vector((-out_vec[1], out_vec[0], 0.0))
+            # Check effective threshold/porch step height (<= 0.28m step; never mistake a window knee-wall for a floor step!)
+            step_z = floor_z
+            for step_off in (0.0, 0.55, 1.15):
+                f_hit, f_loc, _, _ = obj.ray_cast(
+                    Vector((bx_c, by_c, floor_z + 1.25)) + out_w * step_off,
+                    Vector((0.0, 0.0, -1.0)),
+                    distance=1.55,
+                )
+                if f_hit and f_loc.z > step_z and f_loc.z <= floor_z + 0.28:
+                    step_z = f_loc.z
+            # Dense 7.4cm vertical grid across capsule body width (±0.34m) rejects slatted/boarded openings.
+            z_samples = [step_z + 0.34 + 0.074 * zi for zi in range(21)]
+            for lat_off in (-0.34, -0.28, -0.22, -0.16, -0.10, -0.04, 0.0, 0.04, 0.10, 0.16, 0.22, 0.28, 0.34):
+                for z_chk in z_samples:
+                    p_start = Vector((bx_c, by_c, z_chk)) + out_w * 1.40 + lat_vec * lat_off
+                    hit, _, _, _ = obj.ray_cast(p_start, in_vec, distance=2.75)
+                    if hit:
+                        return False
+                    p_rev = Vector((bx_c, by_c, z_chk)) - out_w * 1.35 + lat_vec * lat_off
+                    hit_r, _, _, _ = obj.ray_cast(p_rev, out_w, distance=2.75)
+                    if hit_r:
+                        return False
+            return any(
+                math.hypot(gp.x - (bx_c - out_vec[0] * 1.25), gp.y - (by_c - out_vec[1] * 1.25)) < 2.35
+                for gp in ground_pts
+            )
+
+        def _find_clear_u(u_lo, u_hi, out_vec):
+            u_mid_c = (u_lo + u_hi) * 0.5
+            cands = [u_mid_c]
+            steps_c = max(4, int((u_hi - u_lo) / 0.05))
+            for k in range(steps_c + 1):
+                cands.append(u_lo + (u_hi - u_lo) * (float(k) / float(steps_c)))
+            cands.sort(key=lambda val: abs(val - u_mid_c))
+            for uc in cands:
+                bx_t = uc if sweep_axis == "X" else (fixed_coord - out_n[0] * outer_wall_d)
+                by_t = (fixed_coord - out_n[1] * outer_wall_d) if sweep_axis == "X" else uc
+                if _ray_clear(bx_t, by_t, out_vec):
+                    return uc
+            return None
+
         def record_span(span, kind):
             width = (span[-1][0] - span[0][0]) + probe_step * 0.8
             if kind == "door" and not (0.80 <= width <= 4.2):
@@ -650,6 +713,11 @@ def scan_walkable_and_openings(obj):
             if kind == "window" and not (0.55 <= width <= 3.6):
                 return
             u_mid = (span[0][0] + span[-1][0]) * 0.5
+            if kind == "door":
+                u_best = _find_clear_u(span[0][0], span[-1][0], out_n)
+                if u_best is None:
+                    return
+                u_mid = u_best
             # Place opening right at outer wall line
             bx = u_mid if sweep_axis == "X" else (fixed_coord - out_n[0] * outer_wall_d)
             by = (fixed_coord - out_n[1] * outer_wall_d) if sweep_axis == "X" else u_mid
@@ -1361,6 +1429,20 @@ def process_building(spec, raw_index):
     for im in list(bpy.data.images):
         if im.name not in used_imgs:
             bpy.data.images.remove(im, do_unlink=True)
+
+    if glass_obj and glass_obj.data:
+        bm_g = bmesh.new()
+        bm_g.from_mesh(glass_obj.data)
+        if not bm_g.loops.layers.uv:
+            bm_g.loops.layers.uv.new("UVMap")
+        if len(bm_g.loops.layers.uv) < 2:
+            uv2_g = bm_g.loops.layers.uv.new("UV2")
+            for f in bm_g.faces:
+                for lp in f.loops:
+                    lp[uv2_g].uv = (0.5 / 64.0, 1.0 - 0.5 / 64.0)
+        bm_g.to_mesh(glass_obj.data)
+        bm_g.free()
+        glass_obj.data.update()
 
     # Export GLB
     out_glb = f"{bid}.glb"

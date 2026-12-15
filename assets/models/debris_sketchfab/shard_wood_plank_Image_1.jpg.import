@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://do5r443scxmd7"
-path="res://.godot/imported/shard_wood_plank_Image_1.jpg-ab3720409c1962e428b005993bf8afce.ctex"
+path.s3tc="res://.godot/imported/shard_wood_plank_Image_1.jpg-ab3720409c1962e428b005993bf8afce.s3tc.ctex"
+path.etc2="res://.godot/imported/shard_wood_plank_Image_1.jpg-ab3720409c1962e428b005993bf8afce.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "e663852d4c653dcf059575e60cfca53e"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/debris_sketchfab/shard_wood_plank_Image_1.jpg"
-dest_files=["res://.godot/imported/shard_wood_plank_Image_1.jpg-ab3720409c1962e428b005993bf8afce.ctex"]
+dest_files=["res://.godot/imported/shard_wood_plank_Image_1.jpg-ab3720409c1962e428b005993bf8afce.s3tc.ctex", "res://.godot/imported/shard_wood_plank_Image_1.jpg-ab3720409c1962e428b005993bf8afce.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

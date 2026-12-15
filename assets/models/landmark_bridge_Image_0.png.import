@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cckjkoal2uinr"
-path="res://.godot/imported/landmark_bridge_Image_0.png-d37d72778b345b46c65702a22d16e349.ctex"
+path.s3tc="res://.godot/imported/landmark_bridge_Image_0.png-d37d72778b345b46c65702a22d16e349.s3tc.ctex"
+path.etc2="res://.godot/imported/landmark_bridge_Image_0.png-d37d72778b345b46c65702a22d16e349.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "23d38f3ca1da7355c8ca7d30386bca31"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/landmark_bridge_Image_0.png"
-dest_files=["res://.godot/imported/landmark_bridge_Image_0.png-d37d72778b345b46c65702a22d16e349.ctex"]
+dest_files=["res://.godot/imported/landmark_bridge_Image_0.png-d37d72778b345b46c65702a22d16e349.s3tc.ctex", "res://.godot/imported/landmark_bridge_Image_0.png-d37d72778b345b46c65702a22d16e349.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

@@ -51,11 +51,17 @@ func get_collapse_pieces_per_tick() -> int:
 		return 2
 	return 1
 
+var _warmup_remaining: float = 1.6
+
+func reset_warmup(seconds: float = 1.6) -> void:
+	_warmup_remaining = maxf(_warmup_remaining, seconds)
+
 func _process(delta: float) -> void:
 	total_monitored_frames += 1
 
-	# Skip initial engine boot/warmup frames (scene startup & shader warmup)
-	if total_monitored_frames <= 3:
+	# Skip initial engine boot/warmup frames (scene startup, shader warmup & synchronous planet regen)
+	if total_monitored_frames <= 3 or _warmup_remaining > 0.0:
+		_warmup_remaining = maxf(0.0, _warmup_remaining - delta)
 		return
 
 	var dt_ms: float = clampf(delta * 1000.0, 1.0, 200.0)

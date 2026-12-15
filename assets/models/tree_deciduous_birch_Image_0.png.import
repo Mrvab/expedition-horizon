@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dx8unxf1ge413"
-path="res://.godot/imported/tree_deciduous_birch_Image_0.png-a43bf2ef3932b06dca81f9fc14b93ae2.ctex"
+path.s3tc="res://.godot/imported/tree_deciduous_birch_Image_0.png-a43bf2ef3932b06dca81f9fc14b93ae2.s3tc.ctex"
+path.etc2="res://.godot/imported/tree_deciduous_birch_Image_0.png-a43bf2ef3932b06dca81f9fc14b93ae2.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "8723d1f2d1d113df2b065497b9bbc38c"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/tree_deciduous_birch_Image_0.png"
-dest_files=["res://.godot/imported/tree_deciduous_birch_Image_0.png-a43bf2ef3932b06dca81f9fc14b93ae2.ctex"]
+dest_files=["res://.godot/imported/tree_deciduous_birch_Image_0.png-a43bf2ef3932b06dca81f9fc14b93ae2.s3tc.ctex", "res://.godot/imported/tree_deciduous_birch_Image_0.png-a43bf2ef3932b06dca81f9fc14b93ae2.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

@@ -175,6 +175,17 @@ const SETTLEMENT_SPECS: Array[Dictionary] = [
 	{"id": "glacier_village_1", "name": "Frostpoint Research Camp", "kind": "village", "biome": BiomeType.GLACIER, "biome_key": "glacier", "near_spawn": false}
 ]
 
+const LOOTER_CAMP_SPECS: Array[Dictionary] = [
+	{"id": "jungle_camp_0", "name": "Redblade Canopy Camp", "biome": BiomeType.JUNGLE, "biome_key": "jungle", "near_player": true},
+	{"id": "jungle_camp_1", "name": "Mirewatch Bandit Outpost", "biome": BiomeType.JUNGLE, "biome_key": "jungle", "near_player": false},
+	{"id": "foothills_camp_0", "name": "Dustdevils Scrap Stockade", "biome": BiomeType.FOOTHILLS, "biome_key": "foothills", "near_player": false},
+	{"id": "foothills_camp_1", "name": "Canyon Rim Scavenger Camp", "biome": BiomeType.FOOTHILLS, "biome_key": "foothills", "near_player": false},
+	{"id": "mountain_camp_0", "name": "Ironridge Raider Watch", "biome": BiomeType.MOUNTAIN, "biome_key": "mountain", "near_player": false},
+	{"id": "mountain_camp_1", "name": "Timberwolf Bandit Holdout", "biome": BiomeType.MOUNTAIN, "biome_key": "mountain", "near_player": false},
+	{"id": "glacier_camp_0", "name": "Frostbite Marauder Camp", "biome": BiomeType.GLACIER, "biome_key": "glacier", "near_player": false},
+	{"id": "glacier_camp_1", "name": "Icefang Ravager Bivouac", "biome": BiomeType.GLACIER, "biome_key": "glacier", "near_player": false}
+]
+
 var world_seed: int = 42
 var _scenic_start_dir_cache: Vector3 = Vector3.ZERO
 var destruction_manager: RefCounted = null
@@ -182,10 +193,43 @@ var road_network: RefCounted = null
 var settlement_clusters: Array[Dictionary] = []
 var _settlement_dirs: PackedVector3Array = PackedVector3Array()
 var _settlement_min_dots: PackedFloat32Array = PackedFloat32Array()
+var looter_camps: Array[Dictionary] = []
+var _looter_camp_dirs: PackedVector3Array = PackedVector3Array()
+var _looter_camp_min_dots: PackedFloat32Array = PackedFloat32Array()
+var _landmark_dirs: PackedVector3Array = PackedVector3Array()
+var _landmark_boost_min_dots: PackedFloat32Array = PackedFloat32Array()
+var _landmark_flat_min_dots: PackedFloat32Array = PackedFloat32Array()
+var _landmark_flat_total_rads: PackedFloat32Array = PackedFloat32Array()
+var _landmark_rads: PackedFloat32Array = PackedFloat32Array()
+var _landmark_elevs: PackedFloat32Array = PackedFloat32Array()
 
 func _init(seed_val: int = 42) -> void:
 	world_seed = seed_val
+	_ensure_landmark_cache()
 	_setup_noises()
+
+func _ensure_landmark_cache() -> void:
+	var n: int = PLANET_LANDMARKS.size()
+	if _landmark_dirs.size() == n:
+		return
+	_landmark_dirs.resize(n)
+	_landmark_boost_min_dots.resize(n)
+	_landmark_flat_min_dots.resize(n)
+	_landmark_flat_total_rads.resize(n)
+	_landmark_rads.resize(n)
+	_landmark_elevs.resize(n)
+	var boost_cos: float = cos(0.062)
+	for i in range(n):
+		var poi: Dictionary = PLANET_LANDMARKS[i]
+		_landmark_dirs[i] = (poi["dir"] as Vector3).normalized()
+		_landmark_boost_min_dots[i] = boost_cos
+		var inner_r: float = float(poi["radius_rad"])
+		var blend_w: float = float(poi["blend_rad"]) * 1.45
+		var tot_r: float = inner_r + blend_w
+		_landmark_rads[i] = inner_r
+		_landmark_flat_total_rads[i] = tot_r
+		_landmark_flat_min_dots[i] = cos(tot_r + 0.002)
+		_landmark_elevs[i] = float(poi["elevation"])
 
 func set_destruction_manager(dm: RefCounted) -> void:
 	destruction_manager = dm
@@ -197,6 +241,17 @@ func set_seed(new_seed: int) -> void:
 
 func get_settlement_clusters() -> Array[Dictionary]:
 	return settlement_clusters
+
+func get_looter_camps() -> Array[Dictionary]:
+	return looter_camps
+
+func get_looter_camp_at_dir(dir: Vector3, extra_margin_m: float = 8.0) -> Dictionary:
+	var u_dir: Vector3 = dir.normalized()
+	for camp in looter_camps:
+		var c_dir: Vector3 = camp["dir"]
+		if u_dir.angle_to(c_dir) * PLANET_RADIUS <= float(camp["clear_radius_m"]) + extra_margin_m:
+			return camp
+	return {}
 
 func get_settlement_at_dir(dir: Vector3, extra_margin_m: float = 12.0) -> Dictionary:
 	var u_dir: Vector3 = dir.normalized()
@@ -329,6 +384,7 @@ func _setup_noises() -> void:
 	_generate_settlement_clusters()
 	road_network = RoadNetworkClass.new()
 	road_network.build(self, settlement_clusters, PLANET_LANDMARKS, world_seed)
+	_generate_looter_camps()
 
 func _sample_settlement_relief(cand_dir: Vector3, is_city: bool) -> Dictionary:
 	var u_dir: Vector3 = cand_dir.normalized()
@@ -664,6 +720,215 @@ func _generate_settlement_clusters() -> void:
 		_settlement_dirs[si] = settlement_clusters[si]["dir"]
 		_settlement_min_dots[si] = float(settlement_clusters[si]["min_dot"])
 
+func _is_clear_for_looter_camp(cand_dir: Vector3, spawn_dir: Vector3, min_lm_rad: float, min_st_rad: float, min_camp_rad: float, road_margin_m: float) -> bool:
+	if cand_dir.angle_to(spawn_dir) < (290.0 / PLANET_RADIUS):
+		return false
+	if not _is_clear_of_landmarks_and_settlements(cand_dir, min_lm_rad, min_st_rad, min_st_rad + 0.04, false):
+		return false
+	for cp in looter_camps:
+		if cand_dir.angle_to(cp["dir"]) < min_camp_rad:
+			return false
+	if road_network != null and road_network.has_method("query_road_at_dir"):
+		var rinfo: Dictionary = road_network.query_road_at_dir(cand_dir, road_margin_m)
+		if bool(rinfo.get("on_road", false)):
+			return false
+	return true
+
+func _sample_camp_relief(cand_dir: Vector3) -> Dictionary:
+	var u_dir: Vector3 = cand_dir.normalized()
+	var axes: Dictionary = SettlementLayoutClass.compute_rotated_axes(u_dir, 0.0)
+	var r_v: Vector3 = axes["right"]
+	var f_v: Vector3 = axes["fwd"]
+	var probe_r: float = 20.0
+	var h_c: float = get_base_height_3d(u_dir)
+	var min_h: float = h_c
+	var max_h: float = h_c
+	var sum_h: float = h_c
+	var h_px: float = get_base_height_3d((u_dir * PLANET_RADIUS + r_v * probe_r).normalized())
+	var h_nx: float = get_base_height_3d((u_dir * PLANET_RADIUS - r_v * probe_r).normalized())
+	var h_pz: float = get_base_height_3d((u_dir * PLANET_RADIUS + f_v * probe_r).normalized())
+	var h_nz: float = get_base_height_3d((u_dir * PLANET_RADIUS - f_v * probe_r).normalized())
+	for hp in [h_px, h_nx, h_pz, h_nz]:
+		min_h = minf(min_h, hp)
+		max_h = maxf(max_h, hp)
+		sum_h += hp
+	var gx: float = (h_px - h_nx) / (2.0 * probe_r)
+	var gz: float = (h_pz - h_nz) / (2.0 * probe_r)
+	var grad_3d: Vector3 = r_v * gx + f_v * gz
+	var max_slope_tan: float = 0.052 # ~3 deg max tilt inside camp compound
+	if grad_3d.length() > max_slope_tan:
+		grad_3d = grad_3d.normalized() * max_slope_tan
+	return {
+		"mean_h": sum_h / 5.0,
+		"min_h": min_h,
+		"max_h": max_h,
+		"relief": max_h - min_h,
+		"grad_3d": grad_3d,
+	}
+
+func _make_looter_camp_entry(spec: Dictionary, c_dir: Vector3, elev: float, yaw: float, grad_3d: Vector3, seed_val: int) -> Dictionary:
+	var u_dir: Vector3 = c_dir.normalized()
+	var axes: Dictionary = SettlementLayoutClass.compute_rotated_axes(u_dir, yaw)
+	var r_v: Vector3 = axes["right"]
+	var f_v: Vector3 = axes["fwd"]
+	var slope_xz := Vector2(grad_3d.dot(r_v), grad_3d.dot(f_v))
+	var clamped_elev: float = maxf(WATER_LEVEL + 2.8, elev)
+	var inner_m: float = 16.5
+	var total_m: float = 30.0
+	var clear_m: float = 24.0
+	var inner_rad: float = inner_m / PLANET_RADIUS
+	var total_rad: float = total_m / PLANET_RADIUS
+	return {
+		"id": str(spec["id"]),
+		"name": str(spec["name"]),
+		"biome": int(spec["biome"]),
+		"biome_key": str(spec["biome_key"]),
+		"near_player": bool(spec.get("near_player", false)),
+		"dir": u_dir,
+		"right_vec": r_v,
+		"fwd_vec": f_v,
+		"yaw": yaw,
+		"elevation": clamped_elev,
+		"slope_xz": slope_xz,
+		"radius_m": inner_m,
+		"clear_radius_m": clear_m,
+		"inner_rad": inner_rad,
+		"total_rad": total_rad,
+		"min_dot": cos(total_rad + 0.005),
+		"seed": seed_val,
+	}
+
+func _generate_looter_camps() -> void:
+	looter_camps.clear()
+	_looter_camp_dirs.resize(0)
+	_looter_camp_min_dots.resize(0)
+
+	var spawn_dir: Vector3 = get_scenic_start_location().normalized()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = world_seed * 104729 + 313
+
+	var perp1: Vector3 = Vector3(-spawn_dir.z, 0.0, spawn_dir.x).normalized()
+	if absf(spawn_dir.y) > 0.9:
+		perp1 = Vector3(1.0, 0.0, 0.0)
+	var perp2: Vector3 = spawn_dir.cross(perp1).normalized()
+
+	# Global Fibonacci sphere candidate pool across dry land
+	var candidates: Array[Dictionary] = []
+	var sample_count: int = 1000
+	var golden: float = PI * (3.0 - sqrt(5.0))
+	for i in range(sample_count):
+		var fy: float = 1.0 - (float(i) / float(sample_count - 1)) * 2.0
+		var rad: float = sqrt(maxf(0.0, 1.0 - fy * fy))
+		var theta: float = golden * float(i)
+		var c_dir := Vector3(cos(theta) * rad, fy, sin(theta) * rad).normalized()
+		var h: float = get_base_height_3d(c_dir)
+		if h < WATER_LEVEL + 3.0:
+			continue
+		var rf: float = get_river_factor_3d(c_dir)
+		var w: Dictionary = get_biome_weights_3d(c_dir, h)
+		var n: Vector3 = get_normal_3d(c_dir)
+		candidates.append({
+			"dir": c_dir,
+			"h": h,
+			"river_f": rf,
+			"weights": w,
+			"flat_dot": n.dot(c_dir),
+		})
+
+	for spec in LOOTER_CAMP_SPECS:
+		var b_key: String = str(spec["biome_key"])
+		var chosen: Dictionary = {}
+		var chosen_rel: Dictionary = {}
+
+		if bool(spec.get("near_player", false)):
+			var best_near_sc: float = -99999.0
+			for ring_m in [330.0, 395.0, 465.0, 540.0, 620.0]:
+				var ang_r: float = ring_m / PLANET_RADIUS
+				for step_i in range(28):
+					var ang: float = (float(step_i) / 28.0) * TAU + rng.randf_range(0.0, 0.18)
+					var cand: Vector3 = (spawn_dir + (perp1 * cos(ang) + perp2 * sin(ang)) * ang_r).normalized()
+					if not _is_clear_for_looter_camp(cand, spawn_dir, 0.052, 0.095, 0.16, 26.0):
+						continue
+					var h: float = get_base_height_3d(cand)
+					if h < WATER_LEVEL + 3.0 or h > 60.0:
+						continue
+					var w: Dictionary = get_biome_weights_3d(cand, h)
+					if float(w[b_key]) < 0.34:
+						continue
+					var rel: Dictionary = _sample_camp_relief(cand)
+					if float(rel["min_h"]) < WATER_LEVEL + 2.4 or float(rel["relief"]) > 8.5:
+						continue
+					var sc_val: float = float(w[b_key]) * 4.0 - float(rel["relief"]) * 0.4 - absf(ring_m - 420.0) * 0.004
+					if sc_val > best_near_sc:
+						best_near_sc = sc_val
+						chosen = {"dir": cand, "h": h}
+						chosen_rel = rel
+				if not chosen.is_empty():
+					break
+
+		if chosen.is_empty():
+			var passes: Array[Dictionary] = [
+				{"min_w": 0.45, "min_h": WATER_LEVEL + 3.2, "max_h": 88.0 if b_key == "mountain" else 68.0, "min_flat": 0.935, "max_rf": 0.25, "max_rel": 7.5, "lm_r": 0.058, "st_r": 0.105, "cp_r": 0.18, "rd_m": 28.0},
+				{"min_w": 0.30, "min_h": WATER_LEVEL + 2.8, "max_h": 95.0, "min_flat": 0.89, "max_rf": 0.42, "max_rel": 11.5, "lm_r": 0.048, "st_r": 0.085, "cp_r": 0.12, "rd_m": 22.0},
+				{"min_w": 0.10, "min_h": WATER_LEVEL + 2.4, "max_h": 100.0, "min_flat": 0.82, "max_rf": 0.70, "max_rel": 18.0, "lm_r": 0.038, "st_r": 0.068, "cp_r": 0.08, "rd_m": 16.0},
+			]
+			for p_cfg in passes:
+				var short_list: Array[Dictionary] = []
+				for c in candidates:
+					var bw: float = float(c["weights"][b_key])
+					if bw < float(p_cfg["min_w"]):
+						continue
+					var ch: float = float(c["h"])
+					if ch < float(p_cfg["min_h"]) or ch > float(p_cfg["max_h"]):
+						continue
+					if float(c["flat_dot"]) < float(p_cfg["min_flat"]):
+						continue
+					if float(c["river_f"]) > float(p_cfg["max_rf"]):
+						continue
+					var cd: Vector3 = c["dir"]
+					if not _is_clear_for_looter_camp(cd, spawn_dir, float(p_cfg["lm_r"]), float(p_cfg["st_r"]), float(p_cfg["cp_r"]), float(p_cfg["rd_m"])):
+						continue
+					var item := c.duplicate()
+					item["pre_sc"] = bw * 4.5 + float(c["flat_dot"]) * 3.5 - float(c["river_f"]) * 1.4
+					short_list.append(item)
+				short_list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+					return float(a["pre_sc"]) > float(b["pre_sc"])
+				)
+				var best_sc: float = -99999.0
+				for ci in range(mini(short_list.size(), 16)):
+					var cand_item: Dictionary = short_list[ci]
+					var rel: Dictionary = _sample_camp_relief(cand_item["dir"])
+					if float(rel["min_h"]) < WATER_LEVEL + 2.2 or float(rel["relief"]) > float(p_cfg["max_rel"]):
+						continue
+					var sc_val: float = float(cand_item["pre_sc"]) - float(rel["relief"]) * 0.40
+					if sc_val > best_sc:
+						best_sc = sc_val
+						chosen = cand_item
+						chosen_rel = rel
+				if not chosen.is_empty():
+					break
+
+		if chosen.is_empty() and not candidates.is_empty():
+			chosen = candidates[rng.randi() % candidates.size()]
+			chosen_rel = _sample_camp_relief(chosen["dir"])
+
+		var f_dir: Vector3 = chosen.get("dir", Vector3(0.42, 0.35, 0.84).normalized())
+		var f_h: float = float(chosen_rel.get("mean_h", chosen.get("h", WATER_LEVEL + 5.0)))
+		looter_camps.append(_make_looter_camp_entry(
+			spec,
+			f_dir,
+			f_h,
+			rng.randf() * TAU,
+			chosen_rel.get("grad_3d", Vector3.ZERO),
+			rng.randi()
+		))
+
+	_looter_camp_dirs.resize(looter_camps.size())
+	_looter_camp_min_dots.resize(looter_camps.size())
+	for ci in range(looter_camps.size()):
+		_looter_camp_dirs[ci] = looter_camps[ci]["dir"]
+		_looter_camp_min_dots[ci] = float(looter_camps[ci]["min_dot"])
+
 func _smoothstep(edge0: float, edge1: float, x: float) -> float:
 	var t: float = clampf((x - edge0) / maxf(0.0001, edge1 - edge0), 0.0, 1.0)
 	return t * t * (3.0 - 2.0 * t)
@@ -687,7 +952,7 @@ func get_river_factor_3d(dir: Vector3) -> float:
 func get_height_3d(dir: Vector3) -> float:
 	var unit_dir: Vector3 = dir.normalized()
 	var base_h: float = get_base_height_3d(unit_dir)
-	if destruction_manager != null:
+	if destruction_manager != null and (not destruction_manager.has_method("has_any_deforms") or destruction_manager.has_any_deforms()):
 		return destruction_manager.apply_height_deformation(unit_dir, base_h)
 	return base_h
 
@@ -714,22 +979,32 @@ func sample_base_vertex_3d(dir: Vector3) -> Dictionary:
 		"moisture": moist,
 	}
 
+func get_settlement_graded_height_3d(dir: Vector3) -> float:
+	var unit_dir: Vector3 = dir.normalized()
+	var temp: float = get_temperature_3d(unit_dir)
+	var moist: float = get_moisture_3d(unit_dir)
+	var river_f: float = get_river_factor_3d(unit_dir)
+	return _compute_base_height_with_climate(unit_dir, temp, moist, river_f, true, false)
+
 func _get_raw_height_for_road(dir: Vector3) -> float:
 	var unit_dir: Vector3 = dir.normalized()
 	var temp: float = get_temperature_3d(unit_dir)
 	var moist: float = get_moisture_3d(unit_dir)
 	var river_f: float = get_river_factor_3d(unit_dir)
-	return _compute_base_height_with_climate(unit_dir, temp, moist, river_f, false)
+	return _compute_base_height_with_climate(unit_dir, temp, moist, river_f, false, false)
 
-func _compute_base_height_with_climate(unit_dir: Vector3, temp: float, moist: float, river_f: float, apply_overlays: bool = true) -> float:
+func _compute_base_height_with_climate(unit_dir: Vector3, temp: float, moist: float, river_f: float, apply_overlays: bool = true, apply_roads: bool = true) -> float:
 	var p: Vector3 = unit_dir * PLANET_RADIUS
 
 	# 1. Continental landmasses & coastal shelves
 	var base_n: float = noise_base.get_noise_3dv(p)
 	# Ensure landmark regions remain supported on continental shelves (settlements already sit on dry flat plateaus)
 	var landmark_land_boost: float = 0.0
-	for poi in PLANET_LANDMARKS:
-		var p_dir: Vector3 = (poi["dir"] as Vector3).normalized()
+	var lm_cnt: int = _landmark_dirs.size()
+	for li in range(lm_cnt):
+		var p_dir: Vector3 = _landmark_dirs[li]
+		if unit_dir.dot(p_dir) < _landmark_boost_min_dots[li]:
+			continue
 		var ang: float = unit_dir.angle_to(p_dir)
 		if ang < 0.06:
 			landmark_land_boost = maxf(landmark_land_boost, 1.0 - _smoothstep(0.015, 0.06, ang))
@@ -781,21 +1056,24 @@ func _compute_base_height_with_climate(unit_dir: Vector3, temp: float, moist: fl
 	var flattened_landmark: bool = false
 	var settlement_core_blend: float = 0.0
 	if apply_overlays:
-		for poi in PLANET_LANDMARKS:
-			var p_dir: Vector3 = (poi["dir"] as Vector3).normalized()
+		for li in range(lm_cnt):
+			var p_dir: Vector3 = _landmark_dirs[li]
+			if unit_dir.dot(p_dir) < _landmark_flat_min_dots[li]:
+				continue
 			var ang: float = unit_dir.angle_to(p_dir)
-			var inner_r: float = poi["radius_rad"]
-			var blend_w: float = poi["blend_rad"] * 1.45
-			if ang < (inner_r + blend_w):
+			var tot_r: float = _landmark_flat_total_rads[li]
+			if ang < tot_r:
+				var inner_r: float = _landmark_rads[li]
 				var st: float = 1.0
 				if ang > inner_r:
-					st = 1.0 - _smootherstep(inner_r, inner_r + blend_w, ang)
-				var target_elev: float = poi["elevation"]
+					st = 1.0 - _smootherstep(inner_r, tot_r, ang)
+				var target_elev: float = _landmark_elevs[li]
 				raw_h = lerpf(raw_h, target_elev, st)
 				flattened_landmark = true
 				break
 
 		if not flattened_landmark:
+			var hit_settlement_pad: bool = false
 			var use_fast_sc: bool = (_settlement_dirs.size() == settlement_clusters.size())
 			var sc_count: int = settlement_clusters.size()
 			for si in range(sc_count):
@@ -808,6 +1086,7 @@ func _compute_base_height_with_climate(unit_dir: Vector3, temp: float, moist: fl
 				var s_inner: float = float(s["radius_rad"])
 				var s_total: float = float(s["total_rad"])
 				if s_ang < s_total:
+					hit_settlement_pad = true
 					var rel_m: Vector3 = (unit_dir - s_dir) * PLANET_RADIUS
 					var local_xz := Vector2(rel_m.dot(s["right_vec"]), rel_m.dot(s["fwd_vec"]))
 					var slope_xz: Vector2 = s["slope_xz"]
@@ -815,10 +1094,10 @@ func _compute_base_height_with_climate(unit_dir: Vector3, temp: float, moist: fl
 					var st_s: float = 1.0
 					if s_ang > s_inner:
 						st_s = 1.0 - _smootherstep(s_inner, s_total, s_ang)
-					settlement_core_blend = 1.0 - _smootherstep(s_inner * 0.88, s_inner * 1.04, s_ang)
+					settlement_core_blend = 1.0 - _smootherstep(s_inner * 0.78, s_inner * 1.04, s_ang)
 					# Gentle terrain-following regional grading (zero ditch/crater rim)
 					raw_h = lerpf(raw_h, grad_h, st_s * 0.84)
-					# Level individual building lots locally with tight 3.6m transition
+					# Level individual building lots locally with full interior plateau + 4.2m apron
 					for lp in s["lot_pads"]:
 						var d_vec: Vector2 = local_xz - (lp["pos"] as Vector2)
 						var ca: float = float(lp["cos_r"])
@@ -826,17 +1105,41 @@ func _compute_base_height_with_climate(unit_dir: Vector3, temp: float, moist: fl
 						var lx: float = absf(d_vec.x * ca - d_vec.y * sa) - float(lp["hx"])
 						var lz: float = absf(d_vec.x * sa + d_vec.y * ca) - float(lp["hz"])
 						var obb_d: float = Vector2(maxf(lx, 0.0), maxf(lz, 0.0)).length()
-						if obb_d < 3.6:
-							var lt: float = 1.0 - _smootherstep(0.0, 3.6, obb_d)
+						if obb_d < 4.2:
+							var lt: float = 1.0 if obb_d <= 0.0 else (1.0 - _smootherstep(0.0, 4.2, obb_d))
 							raw_h = lerpf(raw_h, float(lp["elev"]), lt)
 					break
 
-			# 9. Smooth Cross-Slope & Approach Highway Grading along RoadNetwork splines
-			if road_network != null and settlement_core_blend < 0.99:
+			if not hit_settlement_pad:
+				var camp_cnt: int = looter_camps.size()
+				var use_fast_cp: bool = (_looter_camp_dirs.size() == camp_cnt)
+				for ci in range(camp_cnt):
+					var c_dir: Vector3 = _looter_camp_dirs[ci] if use_fast_cp else (looter_camps[ci]["dir"] as Vector3)
+					var c_min_d: float = _looter_camp_min_dots[ci] if use_fast_cp else float(looter_camps[ci]["min_dot"])
+					if unit_dir.dot(c_dir) < c_min_d:
+						continue
+					var cp: Dictionary = looter_camps[ci]
+					var c_ang: float = unit_dir.angle_to(c_dir)
+					var c_inner: float = float(cp["inner_rad"])
+					var c_total: float = float(cp["total_rad"])
+					if c_ang < c_total:
+						var rel_cm: Vector3 = (unit_dir - c_dir) * PLANET_RADIUS
+						var local_cxz := Vector2(rel_cm.dot(cp["right_vec"]), rel_cm.dot(cp["fwd_vec"]))
+						var c_slope: Vector2 = cp["slope_xz"]
+						var c_grad_h: float = float(cp["elevation"]) + local_cxz.x * c_slope.x + local_cxz.y * c_slope.y
+						var st_c: float = 1.0 if c_ang <= c_inner else (1.0 - _smootherstep(c_inner, c_total, c_ang))
+						raw_h = lerpf(raw_h, c_grad_h, st_c * 0.88)
+						break
+
+			# 9. Smooth Cross-Slope & Approach Highway Grading along RoadNetwork splines + Under-Bridge Clearance
+			if apply_roads and road_network != null:
 				var rg: Dictionary = road_network.query_road_grading_at_dir(unit_dir)
-				if bool(rg["has_road"]):
+				if settlement_core_blend < 0.99 and bool(rg["has_road"]):
 					var rw: float = float(rg["weight"]) * (1.0 - settlement_core_blend)
 					raw_h = lerpf(raw_h, float(rg["h_target"]), clampf(rw, 0.0, 1.0))
+				if bool(rg.get("has_bridge_ceil", false)):
+					var bc_w: float = float(rg["bridge_ceil_w"]) * (1.0 - settlement_core_blend)
+					raw_h = minf(raw_h, lerpf(raw_h, float(rg["bridge_ceil"]), clampf(bc_w, 0.0, 1.0)))
 
 	return raw_h
 

@@ -370,83 +370,83 @@
       "atlas_rows": 4,
       "atlas_pad_uv": 0.03125,
       "footprint_half_extents": [
-        3.484,
-        2.855
+        4.157,
+        3.406
       ],
-      "height": 5.75,
-      "ground_floor_y": 0.085,
+      "height": 6.6,
+      "ground_floor_y": 0.102,
       "interior_bounds": {
         "min": [
-          -2.927,
+          -3.492,
           0.0,
-          -2.398
+          -2.861
         ],
         "max": [
-          2.927,
-          4.2,
-          2.398
+          3.492,
+          5.05,
+          2.861
         ]
       },
       "interior_test_points": [
         [
-          -2.508,
-          0.085,
-          2.056
+          -2.993,
+          0.102,
+          2.453
         ],
         [
-          -2.007,
-          0.085,
-          2.056
+          -2.394,
+          0.102,
+          2.453
         ],
         [
-          -1.505,
-          0.085,
-          2.056
+          -1.796,
+          0.102,
+          2.453
         ],
         [
-          -1.003,
-          0.085,
-          2.056
+          -1.197,
+          0.102,
+          2.453
         ],
         [
-          -0.502,
-          0.085,
-          2.056
+          -0.599,
+          0.102,
+          2.453
         ],
         [
           0.0,
-          0.105,
-          2.056
+          0.126,
+          2.453
         ],
         [
-          0.502,
-          0.105,
-          2.056
+          0.599,
+          0.126,
+          2.453
         ],
         [
-          -2.508,
-          0.078,
-          1.644
+          -2.993,
+          0.093,
+          1.962
         ],
         [
-          -2.007,
-          0.078,
-          1.644
+          -2.394,
+          0.093,
+          1.962
         ],
         [
-          -1.505,
-          0.078,
-          1.644
+          -1.796,
+          0.093,
+          1.962
         ],
         [
-          -1.003,
-          0.078,
-          1.644
+          -1.197,
+          0.093,
+          1.962
         ],
         [
-          -0.502,
-          0.078,
-          1.644
+          -0.599,
+          0.093,
+          1.962
         ]
       ],
       "entry_openings": [
@@ -454,37 +454,37 @@
           "id": "op_0",
           "kind": "door",
           "local_pos": [
-            -0.994,
-            0.085,
-            2.683
+            -1.067,
+            0.102,
+            3.087
           ],
           "yaw": 0.0,
-          "width": 0.912,
+          "width": 1.152,
           "height": 2.25
         },
         {
           "id": "op_1",
-          "kind": "door",
+          "kind": "window",
           "local_pos": [
-            1.082,
-            0.085,
-            1.325
+            -3.322,
+            1.052,
+            1.516
           ],
-          "yaw": 1.5708,
-          "width": 1.872,
-          "height": 2.25
+          "yaw": -1.5708,
+          "width": 0.672,
+          "height": 1.25
         },
         {
           "id": "op_2",
-          "kind": "door",
+          "kind": "window",
           "local_pos": [
-            1.082,
-            0.085,
-            -0.955
+            -3.322,
+            1.052,
+            -0.884
           ],
-          "yaw": 1.5708,
-          "width": 2.112,
-          "height": 2.25
+          "yaw": -1.5708,
+          "width": 0.672,
+          "height": 1.25
         }
       ],
       "pieces": [
@@ -498,13 +498,13 @@
           "max_hp": 99999.0,
           "local_center": [
             0.0,
-            -0.536,
-            -0.036
+            -0.517,
+            -0.035
           ],
           "half_extents": [
-            3.404,
-            0.814,
-            2.811
+            4.077,
+            0.833,
+            3.362
           ],
           "support_parents": []
         },
@@ -515,16 +515,16 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 235.9,
+          "max_hp": 265.2,
           "local_center": [
-            -1.979,
-            1.648,
-            1.83
+            -2.352,
+            1.968,
+            2.201
           ],
           "half_extents": [
-            1.505,
-            1.631,
-            1.025
+            1.805,
+            1.943,
+            1.205
           ],
           "support_parents": [
             0
@@ -537,16 +537,16 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 238.7,
+          "max_hp": 264.7,
           "local_center": [
-            -1.966,
-            1.647,
-            -0.335
+            -2.337,
+            1.965,
+            -0.204
           ],
           "half_extents": [
-            1.492,
-            1.631,
-            1.14
+            1.79,
+            1.946,
+            1.2
           ],
           "support_parents": [
             0
@@ -559,16 +559,16 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 226.9,
+          "max_hp": 259.1,
           "local_center": [
-            -1.979,
-            1.639,
-            -2.165
+            -2.352,
+            1.956,
+            -2.405
           ],
           "half_extents": [
-            1.505,
-            1.639,
-            0.69
+            1.805,
+            1.956,
+            1.001
           ],
           "support_parents": [
             0
@@ -581,16 +581,16 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 222.8,
+          "max_hp": 236.4,
           "local_center": [
-            0.564,
-            1.648,
-            1.825
+            0.392,
+            1.968,
+            2.196
           ],
           "half_extents": [
-            1.038,
-            1.631,
-            1.02
+            0.938,
+            1.943,
+            1.199
           ],
           "support_parents": [
             0
@@ -603,16 +603,16 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 226.1,
+          "max_hp": 236.5,
           "local_center": [
-            0.564,
-            1.647,
-            -0.335
+            0.392,
+            1.965,
+            -0.204
           ],
           "half_extents": [
-            1.038,
-            1.631,
-            1.14
+            0.938,
+            1.946,
+            1.2
           ],
           "support_parents": [
             0
@@ -625,16 +625,16 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 213.5,
+          "max_hp": 229.7,
           "local_center": [
-            0.564,
-            1.65,
-            -2.161
+            0.392,
+            1.968,
+            -2.401
           ],
           "half_extents": [
-            1.038,
-            1.629,
-            0.686
+            0.938,
+            1.943,
+            0.997
           ],
           "support_parents": [
             0
@@ -647,16 +647,16 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 205.9,
+          "max_hp": 235.4,
           "local_center": [
-            2.529,
-            1.339,
-            1.725
+            2.727,
+            1.649,
+            2.196
           ],
           "half_extents": [
-            0.927,
-            1.28,
-            0.92
+            1.397,
+            1.579,
+            1.199
           ],
           "support_parents": [
             0
@@ -669,16 +669,16 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 211.0,
+          "max_hp": 235.9,
           "local_center": [
-            2.543,
-            1.339,
-            -0.335
+            2.743,
+            1.649,
+            -0.204
           ],
           "half_extents": [
-            0.941,
-            1.28,
-            1.14
+            1.413,
+            1.579,
+            1.2
           ],
           "support_parents": [
             0
@@ -691,16 +691,16 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 194.0,
+          "max_hp": 222.9,
           "local_center": [
-            2.524,
-            1.335,
-            -1.848
+            2.721,
+            1.645,
+            -2.136
           ],
           "half_extents": [
-            0.922,
-            1.283,
-            0.373
+            1.391,
+            1.583,
+            0.732
           ],
           "support_parents": [
             0
@@ -713,16 +713,16 @@
           "is_ground_support": false,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 117.1,
+          "max_hp": 118.7,
           "local_center": [
-            -0.875,
-            3.571,
-            1.244
+            -1.044,
+            4.26,
+            1.484
           ],
           "half_extents": [
-            0.778,
-            0.336,
-            1.611
+            0.928,
+            0.401,
+            1.922
           ],
           "support_parents": [
             1,
@@ -738,16 +738,16 @@
           "is_ground_support": false,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 120.6,
+          "max_hp": 126.6,
           "local_center": [
-            -0.876,
-            3.812,
-            -1.189
+            -1.046,
+            4.552,
+            -1.419
           ],
           "half_extents": [
-            0.779,
-            0.588,
-            1.466
+            0.93,
+            0.698,
+            1.749
           ],
           "support_parents": [
             2,
@@ -783,19 +783,19 @@
       "atlas_rows": 2,
       "atlas_pad_uv": 0.03125,
       "footprint_half_extents": [
-        4.112,
+        3.716,
         2.7
       ],
       "height": 5.45,
       "ground_floor_y": 0.458,
       "interior_bounds": {
         "min": [
-          -3.454,
+          -3.121,
           0.308,
           -2.268
         ],
         "max": [
-          3.454,
+          3.121,
           3.9,
           2.268
         ]
@@ -877,30 +877,6 @@
         },
         {
           "id": "op_1",
-          "kind": "door",
-          "local_pos": [
-            -1.106,
-            0.458,
-            1.804
-          ],
-          "yaw": 0.0,
-          "width": 1.152,
-          "height": 2.25
-        },
-        {
-          "id": "op_2",
-          "kind": "door",
-          "local_pos": [
-            -3.415,
-            0.458,
-            0.973
-          ],
-          "yaw": -1.5708,
-          "width": 1.392,
-          "height": 2.25
-        },
-        {
-          "id": "op_3",
           "kind": "window",
           "local_pos": [
             -3.415,
@@ -922,12 +898,12 @@
           "material_kind": "wood",
           "max_hp": 99999.0,
           "local_center": [
-            -0.432,
+            0.004,
             -0.366,
             0.237
           ],
           "half_extents": [
-            4.075,
+            3.639,
             0.984,
             2.66
           ],
@@ -940,14 +916,14 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 240.6,
+          "max_hp": 232.5,
           "local_center": [
-            -2.127,
+            -2.429,
             1.577,
             1.251
           ],
           "half_extents": [
-            1.542,
+            1.24,
             1.577,
             1.251
           ],
@@ -962,14 +938,14 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 239.8,
+          "max_hp": 231.7,
           "local_center": [
-            -2.127,
+            -2.429,
             1.577,
             -1.222
           ],
           "half_extents": [
-            1.542,
+            1.24,
             1.577,
             1.222
           ],
@@ -984,14 +960,14 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 216.4,
+          "max_hp": 224.5,
           "local_center": [
-            0.302,
+            0.0,
             1.577,
             1.002
           ],
           "half_extents": [
-            0.887,
+            1.189,
             1.577,
             1.002
           ],
@@ -1006,14 +982,14 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 221.6,
+          "max_hp": 229.7,
           "local_center": [
-            0.302,
+            0.0,
             1.577,
             -1.196
           ],
           "half_extents": [
-            0.887,
+            1.189,
             1.577,
             1.196
           ],
@@ -1097,14 +1073,14 @@
           "is_ground_support": false,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 122.8,
+          "max_hp": 126.0,
           "local_center": [
-            -1.853,
+            -1.263,
             3.61,
             -1.251
           ],
           "half_extents": [
-            1.863,
+            2.452,
             0.49,
             1.251
           ],
@@ -1112,7 +1088,9 @@
             1,
             2,
             3,
-            4
+            4,
+            5,
+            6
           ]
         },
         {
@@ -1134,8 +1112,6 @@
             1.023
           ],
           "support_parents": [
-            1,
-            2,
             3,
             4,
             5,
@@ -1149,20 +1125,18 @@
           "is_ground_support": false,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 124.4,
+          "max_hp": 123.7,
           "local_center": [
-            1.565,
+            1.691,
             3.61,
             -1.251
           ],
           "half_extents": [
-            2.151,
+            2.025,
             0.49,
             1.251
           ],
           "support_parents": [
-            1,
-            2,
             3,
             4,
             5,
@@ -1635,83 +1609,83 @@
       "atlas_rows": 2,
       "atlas_pad_uv": 0.03125,
       "footprint_half_extents": [
-        3.449,
-        2.609
+        4.311,
+        3.779
       ],
-      "height": 6.55,
-      "ground_floor_y": 0.185,
+      "height": 7.85,
+      "ground_floor_y": 0.231,
       "interior_bounds": {
         "min": [
-          -2.897,
-          0.035,
-          -2.192
+          -3.621,
+          0.081,
+          -3.174
         ],
         "max": [
-          2.897,
-          5.0,
-          2.192
+          3.621,
+          6.3,
+          3.174
         ]
       },
       "interior_test_points": [
         [
+          -3.104,
+          0.231,
+          2.349
+        ],
+        [
           -2.483,
-          0.185,
-          1.879
+          0.231,
+          2.349
         ],
         [
-          -1.986,
-          0.185,
-          1.879
+          -1.862,
+          0.231,
+          2.349
         ],
         [
-          -1.49,
-          0.185,
-          1.879
+          -1.241,
+          0.231,
+          2.349
         ],
         [
-          -0.993,
-          0.185,
-          1.879
-        ],
-        [
-          -0.497,
-          0.185,
-          1.879
+          -0.621,
+          0.231,
+          2.349
         ],
         [
           0.0,
-          0.185,
-          1.879
+          0.231,
+          2.349
         ],
         [
-          0.497,
-          0.185,
-          1.879
+          0.621,
+          0.231,
+          2.349
         ],
         [
-          0.993,
-          0.185,
-          1.879
+          1.241,
+          0.231,
+          2.349
         ],
         [
-          1.49,
-          0.185,
-          1.879
+          1.862,
+          0.231,
+          2.349
         ],
         [
-          1.986,
-          0.185,
+          2.483,
+          0.231,
+          2.349
+        ],
+        [
+          -3.104,
+          0.231,
           1.879
         ],
         [
           -2.483,
-          0.185,
-          1.503
-        ],
-        [
-          -1.986,
-          0.185,
-          1.503
+          0.231,
+          1.879
         ]
       ],
       "entry_openings": [
@@ -1719,37 +1693,61 @@
           "id": "op_0",
           "kind": "door",
           "local_pos": [
-            -2.159,
-            0.185,
-            2.239
+            -0.381,
+            0.231,
+            2.745
           ],
           "yaw": 0.0,
+          "width": 0.912,
+          "height": 2.25
+        },
+        {
+          "id": "op_3",
+          "kind": "door",
+          "local_pos": [
+            3.459,
+            0.231,
+            -2.832
+          ],
+          "yaw": 3.1416,
           "width": 0.912,
           "height": 2.25
         },
         {
           "id": "op_1",
-          "kind": "door",
+          "kind": "window",
           "local_pos": [
-            -0.239,
-            0.185,
-            2.239
+            -2.661,
+            1.181,
+            2.745
           ],
           "yaw": 0.0,
-          "width": 0.912,
-          "height": 2.25
+          "width": 1.152,
+          "height": 1.25
         },
         {
           "id": "op_2",
-          "kind": "door",
+          "kind": "window",
           "local_pos": [
-            1.681,
-            0.185,
-            2.239
+            1.779,
+            1.181,
+            2.745
           ],
           "yaw": 0.0,
           "width": 0.912,
-          "height": 2.25
+          "height": 1.25
+        },
+        {
+          "id": "op_4",
+          "kind": "window",
+          "local_pos": [
+            1.899,
+            1.181,
+            -2.832
+          ],
+          "yaw": 3.1416,
+          "width": 0.672,
+          "height": 1.25
         }
       ],
       "pieces": [
@@ -1763,13 +1761,13 @@
           "max_hp": 99999.0,
           "local_center": [
             0.04,
-            -0.503,
-            -0.0
+            -0.478,
+            -0.043
           ],
           "half_extents": [
-            3.409,
-            0.847,
-            2.529
+            4.271,
+            0.872,
+            3.779
           ],
           "support_parents": []
         },
@@ -1780,16 +1778,16 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 245.0,
+          "max_hp": 267.0,
           "local_center": [
-            -2.222,
-            1.948,
-            1.276
+            -2.754,
+            2.437,
+            2.116
           ],
           "half_extents": [
-            1.119,
-            1.948,
-            1.276
+            1.374,
+            2.433,
+            1.073
           ],
           "support_parents": [
             0
@@ -1802,16 +1800,16 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 247.7,
+          "max_hp": 266.8,
           "local_center": [
-            -2.276,
-            1.948,
-            -1.302
+            -2.778,
+            2.435,
+            0.0
           ],
           "half_extents": [
-            1.173,
-            1.948,
-            1.302
+            1.398,
+            2.435,
+            1.044
           ],
           "support_parents": [
             0
@@ -1824,16 +1822,16 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 243.5,
+          "max_hp": 269.7,
           "local_center": [
-            0.0,
-            1.949,
-            1.245
+            -2.845,
+            2.383,
+            -2.149
           ],
           "half_extents": [
-            1.104,
-            1.947,
-            1.245
+            1.466,
+            2.379,
+            1.105
           ],
           "support_parents": [
             0
@@ -1846,16 +1844,16 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 245.4,
+          "max_hp": 262.5,
           "local_center": [
-            0.0,
-            1.949,
-            -1.303
+            -0.06,
+            2.423,
+            2.078
           ],
           "half_extents": [
-            1.104,
-            1.947,
-            1.303
+            1.319,
+            2.42,
+            1.034
           ],
           "support_parents": [
             0
@@ -1868,16 +1866,16 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 247.8,
+          "max_hp": 263.5,
           "local_center": [
-            2.276,
-            1.948,
-            1.305
+            -0.06,
+            2.437,
+            0.0
           ],
           "half_extents": [
-            1.173,
-            1.948,
-            1.305
+            1.319,
+            2.433,
+            1.044
           ],
           "support_parents": [
             0
@@ -1890,16 +1888,16 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 238.8,
+          "max_hp": 265.0,
           "local_center": [
-            2.006,
-            1.948,
-            -1.305
+            -0.06,
+            2.41,
+            -2.15
           ],
           "half_extents": [
-            0.902,
-            1.948,
-            1.305
+            1.319,
+            2.406,
+            1.106
           ],
           "support_parents": [
             0
@@ -1907,83 +1905,68 @@
         },
         {
           "piece_id": 7,
-          "role": "roof",
-          "story": 1,
-          "is_ground_support": false,
+          "role": "support_wall",
+          "story": 0,
+          "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 126.8,
+          "max_hp": 274.7,
           "local_center": [
-            -1.119,
-            4.477,
-            0.771
+            2.785,
+            2.437,
+            2.153
           ],
           "half_extents": [
-            2.222,
-            0.63,
-            0.771
+            1.526,
+            2.433,
+            1.109
           ],
           "support_parents": [
-            1,
-            2,
-            3,
-            4,
-            5,
-            6
+            0
           ]
         },
         {
           "piece_id": 8,
-          "role": "roof",
-          "story": 1,
-          "is_ground_support": false,
+          "role": "support_wall",
+          "story": 0,
+          "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 123.9,
+          "max_hp": 255.3,
           "local_center": [
-            -1.106,
-            4.466,
-            -0.405
+            2.378,
+            2.435,
+            -0.0
           ],
           "half_extents": [
-            2.209,
-            0.621,
-            0.406
+            1.119,
+            2.435,
+            1.044
           ],
           "support_parents": [
-            1,
-            2,
-            3,
-            4,
-            5,
-            6
+            0
           ]
         },
         {
           "piece_id": 9,
-          "role": "roof",
-          "story": 1,
-          "is_ground_support": false,
+          "role": "support_wall",
+          "story": 0,
+          "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 126.8,
+          "max_hp": 260.0,
           "local_center": [
-            0.866,
-            4.548,
-            0.932
+            2.447,
+            2.416,
+            -2.153
           ],
           "half_extents": [
-            1.97,
-            0.652,
-            0.932
+            1.188,
+            2.413,
+            1.109
           ],
           "support_parents": [
-            1,
-            2,
-            3,
-            4,
-            5,
-            6
+            0
           ]
         },
         {
@@ -1993,24 +1976,101 @@
           "is_ground_support": false,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 117.1,
+          "max_hp": 139.6,
           "local_center": [
-            0.866,
-            4.148,
-            -0.385
+            -1.458,
+            5.594,
+            0.763
           ],
           "half_extents": [
-            1.97,
-            0.289,
-            0.385
+            2.718,
+            0.79,
+            1.165
           ],
           "support_parents": [
             1,
             2,
-            3,
             4,
             5,
-            6
+            7,
+            8
+          ]
+        },
+        {
+          "piece_id": 11,
+          "role": "roof",
+          "story": 1,
+          "is_ground_support": false,
+          "destructible": true,
+          "material_kind": "wood",
+          "max_hp": 135.6,
+          "local_center": [
+            -1.442,
+            5.601,
+            -0.26
+          ],
+          "half_extents": [
+            2.702,
+            0.781,
+            0.754
+          ],
+          "support_parents": [
+            2,
+            3,
+            5,
+            6,
+            8,
+            9
+          ]
+        },
+        {
+          "piece_id": 12,
+          "role": "roof",
+          "story": 1,
+          "is_ground_support": false,
+          "destructible": true,
+          "material_kind": "wood",
+          "max_hp": 135.2,
+          "local_center": [
+            1.69,
+            5.685,
+            0.922
+          ],
+          "half_extents": [
+            1.855,
+            0.815,
+            1.407
+          ],
+          "support_parents": [
+            4,
+            5,
+            7,
+            8
+          ]
+        },
+        {
+          "piece_id": 13,
+          "role": "roof",
+          "story": 1,
+          "is_ground_support": false,
+          "destructible": true,
+          "material_kind": "wood",
+          "max_hp": 118.2,
+          "local_center": [
+            1.691,
+            5.25,
+            -0.218
+          ],
+          "half_extents": [
+            1.855,
+            0.422,
+            0.745
+          ],
+          "support_parents": [
+            5,
+            6,
+            8,
+            9
           ]
         }
       ],
@@ -2123,7 +2183,7 @@
           "id": "op_0",
           "kind": "door",
           "local_pos": [
-            -0.072,
+            -0.455,
             0.09,
             -5.236
           ],
@@ -2208,14 +2268,14 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 284.3,
+          "max_hp": 278.0,
           "local_center": [
-            -0.877,
+            -1.068,
             1.939,
             2.951
           ],
           "half_extents": [
-            1.325,
+            1.134,
             1.932,
             2.285
           ],
@@ -2252,14 +2312,14 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 267.7,
+          "max_hp": 261.4,
           "local_center": [
-            -0.877,
+            -1.068,
             1.94,
             -3.456
           ],
           "half_extents": [
-            1.325,
+            1.134,
             1.931,
             1.78
           ],
@@ -2274,14 +2334,14 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 269.6,
+          "max_hp": 275.8,
           "local_center": [
-            1.325,
+            1.134,
             1.94,
             2.951
           ],
           "half_extents": [
-            0.877,
+            1.068,
             1.931,
             2.285
           ],
@@ -2318,14 +2378,14 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 253.0,
+          "max_hp": 259.3,
           "local_center": [
-            1.325,
+            1.134,
             1.94,
             -3.456
           ],
           "half_extents": [
-            0.877,
+            1.068,
             1.931,
             1.78
           ],
@@ -2340,14 +2400,14 @@
           "is_ground_support": false,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 130.6,
+          "max_hp": 129.2,
           "local_center": [
-            -0.629,
+            -0.821,
             4.536,
             2.951
           ],
           "half_extents": [
-            1.078,
+            0.886,
             0.664,
             2.285
           ],
@@ -2364,14 +2424,14 @@
           "is_ground_support": false,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 135.4,
+          "max_hp": 134.0,
           "local_center": [
-            -0.629,
+            -0.821,
             4.536,
             -2.285
           ],
           "half_extents": [
-            1.078,
+            0.886,
             0.664,
             2.951
           ],
@@ -2390,16 +2450,16 @@
           "is_ground_support": false,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 131.0,
+          "max_hp": 135.4,
           "local_center": [
-            0.573,
+            0.825,
             4.536,
-            2.951
+            2.083
           ],
           "half_extents": [
-            1.134,
+            0.882,
             0.664,
-            2.285
+            3.153
           ],
           "support_parents": [
             1,
@@ -2415,20 +2475,19 @@
           "is_ground_support": false,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 135.8,
+          "max_hp": 133.5,
           "local_center": [
-            0.573,
+            0.886,
             4.536,
             -2.285
           ],
           "half_extents": [
-            1.134,
+            0.821,
             0.664,
             2.951
           ],
           "support_parents": [
             1,
-            2,
             3,
             4,
             5,
@@ -2461,7 +2520,7 @@
       "atlas_pad_uv": 0.03125,
       "footprint_half_extents": [
         4.124,
-        4.551
+        4.604
       ],
       "height": 5.95,
       "ground_floor_y": 0.402,
@@ -2469,12 +2528,12 @@
         "min": [
           -3.464,
           0.252,
-          -3.823
+          -3.867
         ],
         "max": [
           3.464,
           4.4,
-          3.823
+          3.867
         ]
       },
       "interior_test_points": [
@@ -2541,31 +2600,19 @@
       ],
       "entry_openings": [
         {
-          "id": "op_0",
-          "kind": "door",
-          "local_pos": [
-            2.94,
-            0.402,
-            2.627
-          ],
-          "yaw": 0.0,
-          "width": 1.152,
-          "height": 2.25
-        },
-        {
-          "id": "op_2",
+          "id": "op_1",
           "kind": "door",
           "local_pos": [
             3.267,
             0.402,
-            3.261
+            3.796
           ],
           "yaw": 1.5708,
           "width": 1.872,
           "height": 2.25
         },
         {
-          "id": "op_1",
+          "id": "op_0",
           "kind": "window",
           "local_pos": [
             -3.014,
@@ -2589,12 +2636,12 @@
           "local_center": [
             0.133,
             -0.368,
-            0.04
+            0.093
           ],
           "half_extents": [
             4.124,
             0.982,
-            4.511
+            4.564
           ],
           "support_parents": []
         },
@@ -4418,83 +4465,83 @@
       "atlas_rows": 2,
       "atlas_pad_uv": 0.03125,
       "footprint_half_extents": [
-        2.793,
-        3.611
+        3.277,
+        4.174
       ],
-      "height": 5.55,
-      "ground_floor_y": 0.652,
+      "height": 6.3,
+      "ground_floor_y": 0.769,
       "interior_bounds": {
         "min": [
-          -2.346,
-          0.502,
-          -3.033
+          -2.753,
+          0.619,
+          -3.506
         ],
         "max": [
-          2.346,
-          4.0,
-          3.033
+          2.753,
+          4.75,
+          3.506
         ]
       },
       "interior_test_points": [
         [
-          -0.8,
-          0.892,
-          2.55
+          -0.943,
+          1.051,
+          3.005
         ],
         [
-          -0.533,
-          0.758,
-          2.55
+          -0.628,
+          0.893,
+          3.005
         ],
         [
-          -0.266,
-          0.758,
-          2.55
-        ],
-        [
-          0.001,
-          0.758,
-          2.55
-        ],
-        [
-          0.268,
-          0.758,
-          2.55
-        ],
-        [
-          0.535,
-          0.758,
-          2.55
-        ],
-        [
-          -1.334,
-          0.775,
-          2.04
-        ],
-        [
-          -1.067,
-          0.652,
-          2.04
-        ],
-        [
-          -0.8,
-          0.652,
-          2.04
-        ],
-        [
-          -0.533,
-          0.767,
-          2.04
-        ],
-        [
-          -0.266,
-          0.652,
-          2.04
+          -0.314,
+          0.893,
+          3.005
         ],
         [
           0.001,
-          0.652,
-          2.04
+          0.893,
+          3.005
+        ],
+        [
+          0.316,
+          0.893,
+          3.005
+        ],
+        [
+          0.63,
+          0.893,
+          3.005
+        ],
+        [
+          -1.572,
+          0.913,
+          2.404
+        ],
+        [
+          -1.257,
+          0.769,
+          2.404
+        ],
+        [
+          -0.943,
+          0.769,
+          2.404
+        ],
+        [
+          -0.628,
+          0.904,
+          2.404
+        ],
+        [
+          -0.314,
+          0.769,
+          2.404
+        ],
+        [
+          0.001,
+          0.769,
+          2.404
         ]
       ],
       "entry_openings": [
@@ -4502,36 +4549,24 @@
           "id": "op_0",
           "kind": "door",
           "local_pos": [
-            -0.083,
-            0.652,
-            2.162
+            -1.625,
+            0.769,
+            3.244
           ],
-          "yaw": 0.0,
-          "width": 2.8,
+          "yaw": -1.5708,
+          "width": 1.152,
           "height": 2.25
         },
         {
           "id": "op_1",
           "kind": "door",
           "local_pos": [
-            -1.379,
-            0.652,
-            2.732
-          ],
-          "yaw": -1.5708,
-          "width": 0.912,
-          "height": 2.25
-        },
-        {
-          "id": "op_2",
-          "kind": "door",
-          "local_pos": [
-            1.169,
-            0.652,
-            2.732
+            1.377,
+            0.769,
+            3.244
           ],
           "yaw": 1.5708,
-          "width": 0.912,
+          "width": 1.152,
           "height": 2.25
         }
       ],
@@ -4545,14 +4580,14 @@
           "material_kind": "concrete",
           "max_hp": 99999.0,
           "local_center": [
-            -0.105,
-            -0.242,
-            0.11
+            -0.124,
+            -0.205,
+            0.04
           ],
           "half_extents": [
-            2.793,
-            1.108,
-            3.571
+            3.277,
+            1.145,
+            4.134
           ],
           "support_parents": []
         },
@@ -4563,16 +4598,16 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "concrete",
-          "max_hp": 339.5,
+          "max_hp": 364.3,
           "local_center": [
-            -0.695,
-            1.639,
-            2.337
+            -1.077,
+            1.931,
+            2.755
           ],
           "half_extents": [
-            1.133,
-            1.639,
-            1.204
+            1.078,
+            1.931,
+            1.419
           ],
           "support_parents": [
             0
@@ -4585,16 +4620,16 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "concrete",
-          "max_hp": 336.6,
+          "max_hp": 360.3,
           "local_center": [
-            -0.695,
-            1.639,
-            0.0
+            -1.077,
+            1.931,
+            -0.0
           ],
           "half_extents": [
-            1.133,
-            1.639,
-            1.133
+            1.077,
+            1.931,
+            1.336
           ],
           "support_parents": [
             0
@@ -4607,16 +4642,16 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "concrete",
-          "max_hp": 339.5,
+          "max_hp": 364.3,
           "local_center": [
-            -0.695,
-            1.639,
-            -2.337
+            -1.077,
+            1.931,
+            -2.755
           ],
           "half_extents": [
-            1.133,
-            1.639,
-            1.204
+            1.077,
+            1.931,
+            1.419
           ],
           "support_parents": [
             0
@@ -4629,16 +4664,16 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "concrete",
-          "max_hp": 317.3,
+          "max_hp": 358.4,
           "local_center": [
-            1.036,
-            1.644,
-            2.337
+            0.963,
+            1.938,
+            2.755
           ],
           "half_extents": [
-            0.598,
-            1.633,
-            1.204
+            0.962,
+            1.925,
+            1.419
           ],
           "support_parents": [
             0
@@ -4651,16 +4686,16 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "concrete",
-          "max_hp": 314.9,
+          "max_hp": 355.0,
           "local_center": [
-            1.047,
-            1.644,
-            0.0
+            0.976,
+            1.938,
+            -0.0
           ],
           "half_extents": [
-            0.609,
-            1.634,
-            1.133
+            0.975,
+            1.925,
+            1.336
           ],
           "support_parents": [
             0
@@ -4673,16 +4708,16 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "concrete",
-          "max_hp": 321.8,
+          "max_hp": 364.7,
           "local_center": [
-            1.139,
-            1.639,
-            -2.337
+            1.086,
+            1.932,
+            -2.755
           ],
           "half_extents": [
-            0.702,
-            1.639,
-            1.204
+            1.085,
+            1.932,
+            1.419
           ],
           "support_parents": [
             0
@@ -4695,16 +4730,16 @@
           "is_ground_support": false,
           "destructible": true,
           "material_kind": "concrete",
-          "max_hp": 180.1,
+          "max_hp": 187.0,
           "local_center": [
-            -0.708,
-            3.713,
-            0.782
+            -1.091,
+            4.377,
+            0.922
           ],
           "half_extents": [
-            1.145,
-            0.487,
-            1.915
+            1.092,
+            0.573,
+            2.257
           ],
           "support_parents": [
             1,
@@ -4722,16 +4757,16 @@
           "is_ground_support": false,
           "destructible": true,
           "material_kind": "concrete",
-          "max_hp": 183.1,
+          "max_hp": 191.1,
           "local_center": [
-            -0.695,
-            3.709,
-            -1.204
+            -1.076,
+            4.372,
+            -1.419
           ],
           "half_extents": [
-            1.132,
-            0.483,
-            2.337
+            1.077,
+            0.569,
+            2.755
           ],
           "support_parents": [
             1,
@@ -4749,16 +4784,16 @@
           "is_ground_support": false,
           "destructible": true,
           "material_kind": "concrete",
-          "max_hp": 178.7,
+          "max_hp": 184.2,
           "local_center": [
-            0.629,
-            3.709,
-            0.809
+            0.972,
+            4.344,
+            0.922
           ],
           "half_extents": [
-            1.02,
-            0.483,
-            1.889
+            0.971,
+            0.541,
+            2.257
           ],
           "support_parents": [
             1,
@@ -4776,16 +4811,16 @@
           "is_ground_support": false,
           "destructible": true,
           "material_kind": "concrete",
-          "max_hp": 183.0,
+          "max_hp": 189.5,
           "local_center": [
-            0.732,
-            3.709,
-            -1.204
+            1.093,
+            4.344,
+            -1.419
           ],
           "half_extents": [
-            1.122,
-            0.483,
-            2.337
+            1.092,
+            0.541,
+            2.755
           ],
           "support_parents": [
             1,
@@ -4908,18 +4943,6 @@
           "id": "op_0",
           "kind": "door",
           "local_pos": [
-            -4.621,
-            0.013,
-            3.532
-          ],
-          "yaw": 0.0,
-          "width": 1.152,
-          "height": 2.25
-        },
-        {
-          "id": "op_1",
-          "kind": "door",
-          "local_pos": [
             -5.501,
             0.013,
             3.33
@@ -4929,7 +4952,7 @@
           "height": 2.25
         },
         {
-          "id": "op_2",
+          "id": "op_1",
           "kind": "door",
           "local_pos": [
             -5.501,
@@ -5384,30 +5407,6 @@
           "id": "op_0",
           "kind": "door",
           "local_pos": [
-            -1.693,
-            0.246,
-            2.22
-          ],
-          "yaw": 0.0,
-          "width": 1.632,
-          "height": 2.25
-        },
-        {
-          "id": "op_1",
-          "kind": "door",
-          "local_pos": [
-            0.947,
-            0.246,
-            2.22
-          ],
-          "yaw": 0.0,
-          "width": 2.8,
-          "height": 2.25
-        },
-        {
-          "id": "op_2",
-          "kind": "door",
-          "local_pos": [
             -2.691,
             0.246,
             2.909
@@ -5417,7 +5416,7 @@
           "height": 2.25
         },
         {
-          "id": "op_3",
+          "id": "op_1",
           "kind": "door",
           "local_pos": [
             2.745,
@@ -5457,14 +5456,14 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "brick",
-          "max_hp": 348.1,
+          "max_hp": 348.6,
           "local_center": [
-            -0.991,
+            -0.974,
             1.549,
             1.305
           ],
           "half_extents": [
-            1.872,
+            1.89,
             1.549,
             2.534
           ],
@@ -5479,14 +5478,14 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "brick",
-          "max_hp": 351.8,
+          "max_hp": 346.1,
           "local_center": [
-            -0.73,
+            -0.942,
             1.565,
             -1.305
           ],
           "half_extents": [
-            2.069,
+            1.858,
             1.532,
             2.534
           ],
@@ -5545,14 +5544,14 @@
           "is_ground_support": false,
           "destructible": true,
           "material_kind": "brick",
-          "max_hp": 191.2,
+          "max_hp": 194.6,
           "local_center": [
-            -1.118,
+            -0.945,
             4.505,
             1.256
           ],
           "half_extents": [
-            1.689,
+            1.861,
             1.443,
             2.484
           ],
@@ -5570,14 +5569,14 @@
           "is_ground_support": false,
           "destructible": true,
           "material_kind": "brick",
-          "max_hp": 178.1,
+          "max_hp": 181.5,
           "local_center": [
-            -1.151,
+            -0.942,
             4.304,
             -1.305
           ],
           "half_extents": [
-            1.649,
+            1.858,
             1.207,
             2.534
           ],
@@ -5693,14 +5692,14 @@
           "is_ground_support": false,
           "destructible": true,
           "material_kind": "brick",
-          "max_hp": 150.0,
+          "max_hp": 149.0,
           "local_center": [
-            -0.822,
+            -0.945,
             6.574,
             2.177
           ],
           "half_extents": [
-            1.984,
+            1.861,
             0.626,
             0.18
           ],
@@ -9223,18 +9222,6 @@
           "id": "op_0",
           "kind": "door",
           "local_pos": [
-            1.123,
-            1.248,
-            -0.19
-          ],
-          "yaw": 3.1416,
-          "width": 2.592,
-          "height": 2.25
-        },
-        {
-          "id": "op_1",
-          "kind": "door",
-          "local_pos": [
             -2.396,
             1.248,
             -1.468
@@ -9244,7 +9231,7 @@
           "height": 2.25
         },
         {
-          "id": "op_2",
+          "id": "op_1",
           "kind": "door",
           "local_pos": [
             2.64,
@@ -9350,15 +9337,15 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 213.2,
+          "max_hp": 204.3,
           "local_center": [
-            0.315,
-            1.66,
+            0.0,
+            1.661,
             3.179
           ],
           "half_extents": [
-            1.328,
-            1.66,
+            1.014,
+            1.659,
             0.355
           ],
           "support_parents": [
@@ -9372,14 +9359,14 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 231.6,
+          "max_hp": 222.7,
           "local_center": [
-            0.315,
+            0.0,
             1.67,
             -0.97
           ],
           "half_extents": [
-            1.328,
+            1.014,
             1.65,
             1.018
           ],
@@ -9394,14 +9381,14 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 218.0,
+          "max_hp": 226.8,
           "local_center": [
-            2.29,
+            1.976,
             1.66,
             2.336
           ],
           "half_extents": [
-            0.648,
+            0.962,
             1.66,
             1.202
           ],
@@ -9416,14 +9403,14 @@
           "is_ground_support": true,
           "destructible": true,
           "material_kind": "wood",
-          "max_hp": 225.9,
+          "max_hp": 234.7,
           "local_center": [
-            2.226,
+            1.912,
             1.67,
             -0.427
           ],
           "half_extents": [
-            0.584,
+            0.898,
             1.65,
             1.561
           ],
@@ -9475,7 +9462,9 @@
             1,
             2,
             4,
-            5
+            5,
+            6,
+            7
           ]
         },
         {
@@ -9500,6 +9489,7 @@
             2,
             3,
             5,
+            7,
             8
           ]
         },
@@ -9662,7 +9652,7 @@
           "id": "op_0",
           "kind": "door",
           "local_pos": [
-            -2.397,
+            -2.726,
             0.785,
             -3.465
           ],
@@ -9676,7 +9666,7 @@
           "local_pos": [
             -3.437,
             0.785,
-            2.518
+            2.745
           ],
           "yaw": -1.5708,
           "width": 2.8,
@@ -9688,7 +9678,7 @@
           "local_pos": [
             -3.437,
             0.785,
-            -2.642
+            -2.668
           ],
           "yaw": -1.5708,
           "width": 2.352,
@@ -10049,21 +10039,21 @@
       "atlas_rows": 2,
       "atlas_pad_uv": 0.03125,
       "footprint_half_extents": [
-        3.195,
-        3.59
+        3.544,
+        3.449
       ],
       "height": 8.55,
       "ground_floor_y": 0.56,
       "interior_bounds": {
         "min": [
-          -2.684,
+          -2.977,
           0.41,
-          -3.016
+          -2.897
         ],
         "max": [
-          2.684,
+          2.977,
           7.0,
-          3.016
+          2.897
         ]
       },
       "interior_test_points": [
@@ -10103,19 +10093,7 @@
           "id": "op_0",
           "kind": "door",
           "local_pos": [
-            -1.545,
-            0.56,
-            2.086
-          ],
-          "yaw": 0.0,
-          "width": 2.112,
-          "height": 2.25
-        },
-        {
-          "id": "op_1",
-          "kind": "door",
-          "local_pos": [
-            1.695,
+            2.025,
             0.56,
             2.086
           ],
@@ -10124,27 +10102,39 @@
           "height": 2.25
         },
         {
+          "id": "op_1",
+          "kind": "door",
+          "local_pos": [
+            -2.298,
+            0.56,
+            2.616
+          ],
+          "yaw": -1.5708,
+          "width": 1.872,
+          "height": 2.25
+        },
+        {
           "id": "op_2",
           "kind": "door",
           "local_pos": [
-            -2.025,
+            2.156,
             0.56,
-            -2.442
+            2.259
           ],
-          "yaw": 3.1416,
-          "width": 1.152,
+          "yaw": 1.5708,
+          "width": 1.872,
           "height": 2.25
         },
         {
           "id": "op_3",
           "kind": "door",
           "local_pos": [
-            1.815,
+            2.156,
             0.56,
-            -2.442
+            -2.637
           ],
-          "yaw": 3.1416,
-          "width": 1.632,
+          "yaw": 1.5708,
+          "width": 1.152,
           "height": 2.25
         }
       ],
@@ -10158,14 +10148,14 @@
           "material_kind": "brick",
           "max_hp": 99999.0,
           "local_center": [
-            0.04,
+            -0.071,
             -0.311,
-            -0.168
+            0.067
           ],
           "half_extents": [
-            3.155,
+            3.544,
             1.039,
-            3.59
+            3.409
           ],
           "support_parents": []
         },

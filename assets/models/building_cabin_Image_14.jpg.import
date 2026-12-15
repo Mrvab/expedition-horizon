@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://6cuiq71auh84"
-path="res://.godot/imported/building_cabin_Image_14.jpg-4f3c7bbf0d124ae1e6bef75cf6630995.ctex"
+path.s3tc="res://.godot/imported/building_cabin_Image_14.jpg-4f3c7bbf0d124ae1e6bef75cf6630995.s3tc.ctex"
+path.etc2="res://.godot/imported/building_cabin_Image_14.jpg-4f3c7bbf0d124ae1e6bef75cf6630995.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "5cefd26c283c5dde12daca06fdf8e209"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/building_cabin_Image_14.jpg"
-dest_files=["res://.godot/imported/building_cabin_Image_14.jpg-4f3c7bbf0d124ae1e6bef75cf6630995.ctex"]
+dest_files=["res://.godot/imported/building_cabin_Image_14.jpg-4f3c7bbf0d124ae1e6bef75cf6630995.s3tc.ctex", "res://.godot/imported/building_cabin_Image_14.jpg-4f3c7bbf0d124ae1e6bef75cf6630995.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

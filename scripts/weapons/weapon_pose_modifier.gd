@@ -36,6 +36,8 @@ var _l_hand_idx: int = -1
 var _r_finger_bones: Dictionary = {}
 var _l_finger_bones: Dictionary = {}
 var _track_cache: Dictionary = {}
+var _cur_rot_buf: Dictionary = {}
+var _prev_rot_buf: Dictionary = {}
 
 var active_weapon_idle: String = ""
 var target_upper_weight: float = 0.0
@@ -242,8 +244,8 @@ func _get_tracks(sk: Skeleton3D, clip_name: String) -> Array:
 	_track_cache[clip_name] = entries
 	return entries
 
-func _sample_clip_rotations(sk: Skeleton3D, clip_name: String, t: float) -> Dictionary:
-	var out: Dictionary = {}
+func _sample_clip_rotations(sk: Skeleton3D, clip_name: String, t: float, out: Dictionary) -> Dictionary:
+	out.clear()
 	if clip_name == "" or not anim_player or not anim_player.has_animation(clip_name):
 		return out
 	var anim: Animation = anim_player.get_animation(clip_name)
@@ -343,14 +345,15 @@ func _process_modification_with_delta(delta: float) -> void:
 	if _cur_clip == "":
 		return
 
-	var cur_rots: Dictionary = _sample_clip_rotations(sk, _cur_clip, _cur_time)
+	var cur_rots: Dictionary = _sample_clip_rotations(sk, _cur_clip, _cur_time, _cur_rot_buf)
 	if cur_rots.is_empty():
 		return
 
-	var prev_rots: Dictionary = {}
+	_prev_rot_buf.clear()
+	var prev_rots: Dictionary = _prev_rot_buf
 	var cross_alpha: float = 1.0
 	if _prev_clip != "" and _blend_duration > 0.001:
-		prev_rots = _sample_clip_rotations(sk, _prev_clip, _prev_time)
+		prev_rots = _sample_clip_rotations(sk, _prev_clip, _prev_time, _prev_rot_buf)
 		cross_alpha = clampf(_blend_elapsed / _blend_duration, 0.0, 1.0)
 
 	for b_idx_var in cur_rots.keys():

@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode depth_draw_opaque, cull_back, diffuse_lambert, specular_schlick_ggx;
+render_mode depth_draw_opaque, cull_back, diffuse_lambert, specular_disabled, skip_vertex_transform;
 
 // ==============================================================================
 // EXPEDITION HORIZON - STYLIZED LOW-POLY FACETED CLOUD SHADER
@@ -7,6 +7,8 @@ render_mode depth_draw_opaque, cull_back, diffuse_lambert, specular_schlick_ggx;
 // sunset under-lighting, night moonlight/aurora glow, and spherical horizon haze.
 // ==============================================================================
 
+uniform vec3 wind_axis = vec3(0.18, 0.96, -0.22);
+uniform float wind_drift_angle = 0.0;
 uniform vec3 sun_dir = vec3(0.4, 0.7, 0.5);
 uniform vec3 moon_dir = vec3(-0.4, -0.7, -0.5);
 uniform float sun_elevation = 0.7;
@@ -25,7 +27,15 @@ uniform float fade_end_dist = 1950.0;
 varying vec3 v_world_pos;
 
 void vertex() {
-	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	if (abs(wind_drift_angle) > 0.00001) {
+		vec3 k = normalize(wind_axis);
+		float c = cos(wind_drift_angle);
+		float s = sin(wind_drift_angle);
+		wpos = wpos * c + cross(k, wpos) * s + k * (dot(k, wpos) * (1.0 - c));
+	}
+	v_world_pos = wpos;
+	VERTEX = (VIEW_MATRIX * vec4(wpos, 1.0)).xyz;
 }
 
 void fragment() {
@@ -37,7 +47,9 @@ void fragment() {
 	vec3 radial_up = normalize(v_world_pos);
 	vec3 s_dir = normalize(sun_dir);
 	vec3 m_dir = normalize(moon_dir);
-	vec3 view_dir = normalize(v_world_pos - CAMERA_POSITION_WORLD);
+	vec3 cam_vec = v_world_pos - CAMERA_POSITION_WORLD;
+	float dist = length(cam_vec);
+	vec3 view_dir = cam_vec / max(dist, 0.001);
 
 	// 1. Day/Night directional wrapping on low-poly cloud facets
 	float day_w = smoothstep(-0.06, 0.25, sun_elevation);
@@ -78,7 +90,6 @@ void fragment() {
 	}
 
 	// 3. Spherical horizon atmospheric blend so distant clouds dissolve seamlessly into limb mist
-	float dist = length(v_world_pos - CAMERA_POSITION_WORLD);
 	float haze_t = smoothstep(fade_start_dist, fade_end_dist, dist);
 	vec3 final_albedo = mix(base_col, horizon_haze_color, haze_t * 0.72);
 	emission_col = mix(emission_col, horizon_haze_color * (0.18 + 0.34 * day_w + 0.30 * twilight_w), haze_t * 0.68);

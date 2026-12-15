@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cg82k87tguyyj"
-path="res://.godot/imported/body_Image_5.jpg-1eadefab558e5f36487135e71db6f8fc.ctex"
+path.s3tc="res://.godot/imported/body_Image_5.jpg-1eadefab558e5f36487135e71db6f8fc.s3tc.ctex"
+path.etc2="res://.godot/imported/body_Image_5.jpg-1eadefab558e5f36487135e71db6f8fc.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "8f89d41ffdd63443e91ced5bc93712d0"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/vehicles/dodge_charger_69/body_Image_5.jpg"
-dest_files=["res://.godot/imported/body_Image_5.jpg-1eadefab558e5f36487135e71db6f8fc.ctex"]
+dest_files=["res://.godot/imported/body_Image_5.jpg-1eadefab558e5f36487135e71db6f8fc.s3tc.ctex", "res://.godot/imported/body_Image_5.jpg-1eadefab558e5f36487135e71db6f8fc.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

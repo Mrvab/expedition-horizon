@@ -3,19 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c3a5br036dhkb"
-path="res://.godot/imported/kenney_colormap.png-b0f0d639a916c50e5841a825facc1bd1.ctex"
+path.s3tc="res://.godot/imported/kenney_colormap.png-b0f0d639a916c50e5841a825facc1bd1.s3tc.ctex"
+path.etc2="res://.godot/imported/kenney_colormap.png-b0f0d639a916c50e5841a825facc1bd1.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/kenney_colormap.png"
-dest_files=["res://.godot/imported/kenney_colormap.png-b0f0d639a916c50e5841a825facc1bd1.ctex"]
+dest_files=["res://.godot/imported/kenney_colormap.png-b0f0d639a916c50e5841a825facc1bd1.s3tc.ctex", "res://.godot/imported/kenney_colormap.png-b0f0d639a916c50e5841a825facc1bd1.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

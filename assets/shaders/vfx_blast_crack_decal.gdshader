@@ -21,6 +21,8 @@ uniform float glow_energy : hint_range(0.0, 8.0) = 1.4;
 uniform float shadow : hint_range(0.0, 1.0) = 0.62;
 uniform float lift : hint_range(0.0, 0.05) = 0.025;
 uniform float fade_out : hint_range(0.0, 1.0) = 1.0;
+uniform bool has_noise_tex = false;
+uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 
 float gc_hash(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -68,14 +70,29 @@ void vertex() {
 void fragment() {
 	vec2 p = (UV - 0.5) * 2.0;
 	float r = length(p);
-	vec2 w = vec2(gc_noise(p * 4.0 + seed), gc_noise(p * 4.0 + 31.0 + seed)) - 0.5;
-	vec2 q = p + w * wobble * 0.5;
-	float rn = r + (gc_noise(p * 3.0 + seed * 1.7) - 0.5) * 0.3;
+	float big;
+	float small;
+	float n_rad;
+	if (has_noise_tex) {
+		vec2 suv = p * (scale * 0.18) + vec2(seed * 0.13, seed * 0.29);
+		vec4 d1 = texture(noise_tex, suv);
+		vec4 d2 = texture(noise_tex, suv * 2.35 + vec2(0.37, 0.71));
+		vec2 warp = (vec2(d1.g, d2.g) - 0.5) * wobble * 0.14;
+		vec4 d1w = texture(noise_tex, suv + warp);
+		big = (1.0 - d1w.r) * 0.52;
+		small = (1.0 - d2.r) * 0.45;
+		n_rad = d1.b;
+	} else {
+		vec2 w = vec2(gc_noise(p * 4.0 + seed), gc_noise(p * 4.0 + 31.0 + seed)) - 0.5;
+		vec2 q = p + w * wobble * 0.5;
+		n_rad = gc_noise(p * 3.0 + seed * 1.7);
+		big = gc_cells(q * scale);
+		small = gc_cells(q * scale * 2.3 + 7.0);
+	}
+	float rn = r + (n_rad - 0.5) * 0.3;
 	float reach = spread * 1.25;
 	float grow = smoothstep(reach, reach - 0.18, rn);
 	float tp = 1.0 - taper * clamp(r, 0.0, 1.0);
-	float big = gc_cells(q * scale);
-	float small = gc_cells(q * scale * 2.3 + 7.0);
 	float wd = width * tp;
 	float line_big = 1.0 - smoothstep(wd * 0.5, wd, big);
 	float line_small = (1.0 - smoothstep(wd * 0.15, wd * 0.35, small)) * smoothstep(0.4, 0.05, r) * 0.8;

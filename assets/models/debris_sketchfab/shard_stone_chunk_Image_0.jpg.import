@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bualpuj0vo26e"
-path="res://.godot/imported/shard_stone_chunk_Image_0.jpg-06e90d8fd2a7a659587ba36fff54051c.ctex"
+path.s3tc="res://.godot/imported/shard_stone_chunk_Image_0.jpg-06e90d8fd2a7a659587ba36fff54051c.s3tc.ctex"
+path.etc2="res://.godot/imported/shard_stone_chunk_Image_0.jpg-06e90d8fd2a7a659587ba36fff54051c.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "e377cf99b9ad98c582cdd69cd1d13163"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/debris_sketchfab/shard_stone_chunk_Image_0.jpg"
-dest_files=["res://.godot/imported/shard_stone_chunk_Image_0.jpg-06e90d8fd2a7a659587ba36fff54051c.ctex"]
+dest_files=["res://.godot/imported/shard_stone_chunk_Image_0.jpg-06e90d8fd2a7a659587ba36fff54051c.s3tc.ctex", "res://.godot/imported/shard_stone_chunk_Image_0.jpg-06e90d8fd2a7a659587ba36fff54051c.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dwg3tu4qqp11g"
-path="res://.godot/imported/rock_mountain_cliff_Image_9.png-a0ffb81aa9b12311e57ba7d0b3e389ab.ctex"
+path.s3tc="res://.godot/imported/rock_mountain_cliff_Image_9.png-a0ffb81aa9b12311e57ba7d0b3e389ab.s3tc.ctex"
+path.etc2="res://.godot/imported/rock_mountain_cliff_Image_9.png-a0ffb81aa9b12311e57ba7d0b3e389ab.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "136598a99b1aacd61573d0bf992b74ac"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/rock_mountain_cliff_Image_9.png"
-dest_files=["res://.godot/imported/rock_mountain_cliff_Image_9.png-a0ffb81aa9b12311e57ba7d0b3e389ab.ctex"]
+dest_files=["res://.godot/imported/rock_mountain_cliff_Image_9.png-a0ffb81aa9b12311e57ba7d0b3e389ab.s3tc.ctex", "res://.godot/imported/rock_mountain_cliff_Image_9.png-a0ffb81aa9b12311e57ba7d0b3e389ab.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

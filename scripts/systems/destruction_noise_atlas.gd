@@ -16,6 +16,9 @@ extends RefCounted
 const TEX_SIZE: int = 128
 static var _cached_tex: ImageTexture = null
 
+static func release_cached_resources() -> void:
+	_cached_tex = null
+
 static func get_texture() -> ImageTexture:
 	if _cached_tex != null:
 		return _cached_tex

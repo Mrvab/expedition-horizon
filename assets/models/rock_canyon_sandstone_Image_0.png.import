@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c6vc4dihviqdi"
-path="res://.godot/imported/rock_canyon_sandstone_Image_0.png-06634901eebbaa470a9a410d874d4f08.ctex"
+path.s3tc="res://.godot/imported/rock_canyon_sandstone_Image_0.png-06634901eebbaa470a9a410d874d4f08.s3tc.ctex"
+path.etc2="res://.godot/imported/rock_canyon_sandstone_Image_0.png-06634901eebbaa470a9a410d874d4f08.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "4f5d1a750a5f1d3c35a98bd1a97d6eb8"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/rock_canyon_sandstone_Image_0.png"
-dest_files=["res://.godot/imported/rock_canyon_sandstone_Image_0.png-06634901eebbaa470a9a410d874d4f08.ctex"]
+dest_files=["res://.godot/imported/rock_canyon_sandstone_Image_0.png-06634901eebbaa470a9a410d874d4f08.s3tc.ctex", "res://.godot/imported/rock_canyon_sandstone_Image_0.png-06634901eebbaa470a9a410d874d4f08.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

@@ -37,19 +37,21 @@ const SAVE_FORMAT_VERSION: int = 1
 
 class TileDeformData:
 	extends RefCounted
-	var height_delta: PackedFloat32Array
-	var surface_mask: PackedByteArray
+	var height_delta: PackedFloat32Array = PackedFloat32Array()
+	var surface_mask: PackedByteArray = PackedByteArray()
 	var has_height: bool = false
 	var has_mask: bool = false
 	var max_abs_delta: float = 0.0
 
-	func _init() -> void:
-		height_delta = PackedFloat32Array()
-		height_delta.resize(TILE_VERT_COUNT)
-		height_delta.fill(0.0)
-		surface_mask = PackedByteArray()
-		surface_mask.resize(TEX_BYTE_LEN)
-		surface_mask.fill(0)
+	func ensure_height() -> void:
+		if height_delta.size() != TILE_VERT_COUNT:
+			height_delta.resize(TILE_VERT_COUNT)
+			height_delta.fill(0.0)
+
+	func ensure_mask() -> void:
+		if surface_mask.size() != TEX_BYTE_LEN:
+			surface_mask.resize(TEX_BYTE_LEN)
+			surface_mask.fill(0)
 
 class MacroChunkRecord:
 	extends RefCounted
@@ -90,6 +92,26 @@ var _claimed_safehouse: Dictionary = {}
 var _mods_dirty: bool = false
 
 var _landmark_cores: Array[Dictionary] = []
+var _has_any_height_deform: bool = false
+var _save_task_id: int = -1
+
+func _wait_save_worker() -> void:
+	if _save_task_id >= 0:
+		WorkerThreadPool.wait_for_task_completion(_save_task_id)
+		_save_task_id = -1
+
+func has_any_deforms() -> bool:
+	return _has_any_height_deform
+
+func has_chunk_deform(face: int, cx: int, cy: int) -> bool:
+	if not _has_any_height_deform:
+		return false
+	var c_key := Vector3i(face, cx, cy)
+	_mutex.lock()
+	var rec: MacroChunkRecord = _chunks.get(c_key, null)
+	var res: bool = (rec != null and rec.max_abs_delta > 0.0)
+	_mutex.unlock()
+	return res
 
 func _init(p_seed: int = 42, p_save_dir: String = "user://planet_save", p_persistence: bool = true) -> void:
 	world_seed = p_seed
@@ -624,6 +646,7 @@ func stamp_crater(
 				if td == null:
 					td = _get_or_create_tile_locked(c_key, s_key)
 					existing_rec = _chunks[c_key]
+				td.ensure_height()
 
 				var v_idx: int = iv * TILE_VERT_SIDE + iu
 				var prev_d: float = td.height_delta[v_idx]
@@ -649,6 +672,7 @@ func stamp_crater(
 
 				td.height_delta[v_idx] = new_d
 				td.has_height = true
+				_has_any_height_deform = true
 				td.max_abs_delta = maxf(td.max_abs_delta, absf(new_d))
 				existing_rec.max_abs_delta = maxf(existing_rec.max_abs_delta, td.max_abs_delta)
 				touched_height = true
@@ -683,6 +707,7 @@ func stamp_crater(
 						if td == null:
 							td = _get_or_create_tile_locked(c_key, s_key)
 							existing_rec = _chunks[c_key]
+						td.ensure_mask()
 
 						var b_idx: int = (py * TEX_RES + px) * 4
 						var scorch_v: float = pow(clampf(1.0 - nr * 0.82, 0.0, 1.0), 1.4) * scorch_strength * prot_t
@@ -764,6 +789,18 @@ func stamp_tire_segment(
 	var geom_half_w: float = maxf(half_width_m, 0.42)
 	var geom_berm_w: float = geom_half_w * 1.65
 
+	var check_landmarks: bool = false
+	var lm_check_r: float = search_r + 4.0
+	for core in _landmark_cores:
+		if mid_dir.distance_to(core["dir"] as Vector3) * PLANET_RADIUS <= lm_check_r + float(core["outer_r"]):
+			check_landmarks = true
+			break
+	if not check_landmarks:
+		for core in _building_pad_cores.values():
+			if mid_dir.distance_to(core["dir"] as Vector3) * PLANET_RADIUS <= lm_check_r + float(core["outer_r"]):
+				check_landmarks = true
+				break
+
 	_mutex.lock()
 	for tk in candidates:
 		var f_idx: int = tk.x
@@ -808,19 +845,15 @@ func stamp_tire_segment(
 						if lat_dist > geom_berm_w:
 							continue
 
-						var prot: float = _landmark_protection_weight(v_dir)
+						var prot: float = _landmark_protection_weight(v_dir) if check_landmarks else 1.0
 						if prot <= 0.01:
 							continue
-
-						if td == null:
-							td = _get_or_create_tile_locked(c_key, s_key)
-							existing_rec = _chunks[c_key]
 
 						var v_idx: int = iv * TILE_VERT_SIDE + iu
 						var px_v: int = clampi(int(round((float(iu) / float(TILE_SUBS)) * float(TEX_RES - 1))), 0, TEX_RES - 1)
 						var py_v: int = clampi(int(round((float(iv) / float(TILE_SUBS)) * float(TEX_RES - 1))), 0, TEX_RES - 1)
 						var m_idx: int = (py_v * TEX_RES + px_v) * 4
-						var existing_rut_norm: float = float(td.surface_mask[m_idx]) / 255.0
+						var existing_rut_norm: float = (float(td.surface_mask[m_idx]) / 255.0) if (td != null and td.has_mask) else 0.0
 
 						var delta_add: float = 0.0
 						if lat_dist < geom_half_w:
@@ -831,17 +864,24 @@ func stamp_tire_segment(
 						else:
 							var b_t: float = (lat_dist - geom_half_w) / (geom_berm_w - geom_half_w)
 							var target_berm: float = minf(berm_m, MAX_TIRE_BERM_HEIGHT) * sin(b_t * PI) * prot
-							var existing_berm_norm: float = float(td.surface_mask[m_idx + 1]) / 255.0
+							var existing_berm_norm: float = (float(td.surface_mask[m_idx + 1]) / 255.0) if (td != null and td.has_mask) else 0.0
 							var berm_room: float = maxf(0.0, target_berm - existing_berm_norm * MAX_TIRE_BERM_HEIGHT)
 							delta_add = minf(target_berm * 0.35, berm_room)
 
 						if absf(delta_add) >= 0.002:
+							if td == null:
+								td = _get_or_create_tile_locked(c_key, s_key)
+								existing_rec = _chunks[c_key]
+							td.ensure_height()
 							var new_d: float = td.height_delta[v_idx] + delta_add
-							if biome_mgr != null and biome_mgr.has_method("get_base_height_3d"):
+							if biome_mgr != null and (new_d < -18.0 or new_d > 8.0) and biome_mgr.has_method("get_base_height_3d"):
 								var base_h: float = biome_mgr.get_base_height_3d(v_dir)
 								new_d = clampf(base_h + new_d, BEDROCK_ELEVATION, MAX_TERRAIN_ELEVATION) - base_h
+							else:
+								new_d = clampf(new_d, -110.0, 32.0)
 							td.height_delta[v_idx] = new_d
 							td.has_height = true
+							_has_any_height_deform = true
 							td.max_abs_delta = maxf(td.max_abs_delta, absf(new_d))
 							existing_rec.max_abs_delta = maxf(existing_rec.max_abs_delta, td.max_abs_delta)
 							touched_height = true
@@ -867,13 +907,14 @@ func stamp_tire_segment(
 					if lat_d > outer_half_w:
 						continue
 
-					var prot_t: float = _landmark_protection_weight(t_dir)
+					var prot_t: float = _landmark_protection_weight(t_dir) if check_landmarks else 1.0
 					if prot_t <= 0.01:
 						continue
 
 					if td == null:
 						td = _get_or_create_tile_locked(c_key, s_key)
 						existing_rec = _chunks[c_key]
+					td.ensure_mask()
 
 					var b_idx: int = (py * TEX_RES + px) * 4
 					if lat_d < half_width_m:
@@ -1002,6 +1043,7 @@ func _stamp_small_divot(
 						if td == null:
 							td = _get_or_create_tile_locked(c_key, s_key)
 							existing_rec = _chunks[c_key]
+						td.ensure_height()
 						var v_idx: int = iv * TILE_VERT_SIDE + iu
 						var new_d: float = td.height_delta[v_idx] + d_add
 						if biome_mgr != null and biome_mgr.has_method("get_base_height_3d"):
@@ -1009,6 +1051,7 @@ func _stamp_small_divot(
 							new_d = clampf(base_h + new_d, BEDROCK_ELEVATION, MAX_TERRAIN_ELEVATION) - base_h
 						td.height_delta[v_idx] = new_d
 						td.has_height = true
+						_has_any_height_deform = true
 						td.max_abs_delta = maxf(td.max_abs_delta, absf(new_d))
 						existing_rec.max_abs_delta = maxf(existing_rec.max_abs_delta, td.max_abs_delta)
 						touched_height = true
@@ -1032,6 +1075,7 @@ func _stamp_small_divot(
 					if td == null:
 						td = _get_or_create_tile_locked(c_key, s_key)
 						existing_rec = _chunks[c_key]
+					td.ensure_mask()
 					var fall_t: float = 1.0 - (d_m / mask_r)
 					var b_idx: int = (py * TEX_RES + px) * 4
 					td.surface_mask[b_idx] = maxi(td.surface_mask[b_idx], clampi(int(round(fall_t * 95.0 * prot_t)), 0, 255))
@@ -1489,6 +1533,7 @@ func _load_chunk_file_locked(path: String) -> void:
 			if h_bytes.size() == TILE_VERT_COUNT * 4:
 				td.height_delta = h_bytes.to_float32_array()
 				td.has_height = true
+				_has_any_height_deform = true
 				for fv in td.height_delta:
 					td.max_abs_delta = maxf(td.max_abs_delta, absf(fv))
 		if (flags & 2) != 0:
@@ -1506,6 +1551,11 @@ func _load_chunk_file_locked(path: String) -> void:
 func save_dirty_chunks(max_chunks: int = 2) -> int:
 	if not persistence_enabled:
 		return 0
+	if _save_task_id >= 0:
+		if not WorkerThreadPool.is_task_completed(_save_task_id):
+			return 0
+		WorkerThreadPool.wait_for_task_completion(_save_task_id)
+		_save_task_id = -1
 	var to_save: Array[Dictionary] = []
 	var settlement_snap: Dictionary = {}
 	var save_settlements: bool = false
@@ -1547,16 +1597,20 @@ func save_dirty_chunks(max_chunks: int = 2) -> int:
 
 	if to_save.is_empty() and not save_settlements and not save_mods:
 		return 0
-	_write_meta_file()
-	for item in to_save:
-		_write_chunk_record_file(item)
-	if save_settlements:
-		_write_settlement_file(cur_seed, settlement_snap)
-	if save_mods:
-		_write_settlement_mods_file(cur_seed, claim_snap, mods_snap)
-	return to_save.size() + (1 if save_settlements else 0) + (1 if save_mods else 0)
+	var count_written: int = to_save.size() + (1 if save_settlements else 0) + (1 if save_mods else 0)
+	_save_task_id = WorkerThreadPool.add_task(func() -> void:
+		_write_meta_file()
+		for item in to_save:
+			_write_chunk_record_file(item)
+		if save_settlements:
+			_write_settlement_file(cur_seed, settlement_snap)
+		if save_mods:
+			_write_settlement_mods_file(cur_seed, claim_snap, mods_snap)
+	)
+	return count_written
 
 func flush_all_dirty() -> void:
+	_wait_save_worker()
 	if not persistence_enabled:
 		return
 	var to_save: Array[Dictionary] = []
@@ -1657,9 +1711,11 @@ func _write_chunk_record_file(item: Dictionary) -> void:
 	f.close()
 
 func clear_all_deformations(new_seed: int = -1) -> void:
+	_wait_save_worker()
 	_mutex.lock()
 	if new_seed >= 0:
 		world_seed = new_seed
+	_has_any_height_deform = false
 	_chunks.clear()
 	_dirty_save_chunks.clear()
 	_dirty_tex_tiles.clear()

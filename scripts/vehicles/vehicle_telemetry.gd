@@ -186,10 +186,10 @@ func _process(delta: float) -> void:
 	var slip_deg: float = rad_to_deg(vehicle.get("current_slip_angle") if "current_slip_angle" in vehicle else 0.0)
 	var is_drift: bool = vehicle.get("is_drifting") if "is_drifting" in vehicle else false
 	lbl_slip.text = "Sideslip: %+.1f°  %s" % [slip_deg, "🔥 DRIFTING" if is_drift else "✓ Planted"]
-	if is_drift:
-		lbl_slip.add_theme_color_override("font_color", Color(1.0, 0.5, 0.2))
-	else:
-		lbl_slip.add_theme_color_override("font_color", Color(0.4, 0.9, 0.5))
+	var slip_state: int = 1 if is_drift else 0
+	if int(lbl_slip.get_meta("_last_drift", -1)) != slip_state:
+		lbl_slip.set_meta("_last_drift", slip_state)
+		lbl_slip.add_theme_color_override("font_color", Color(1.0, 0.5, 0.2) if is_drift else Color(0.4, 0.9, 0.5))
 
 	var eng_f: float = vehicle.get("current_applied_force") if "current_applied_force" in vehicle else 0.0
 	var brk_f: float = vehicle.get("current_brake_val") if "current_brake_val" in vehicle else 0.0
@@ -224,7 +224,7 @@ func _update_wheel_info(lbl: Label, w_id: String, wheel: VehicleWheel3D) -> void
 	lbl.text = "%s: %s | Steer: %+.1f° | μ: %.2f | RPM: %4.0f | Skid: %.2f" % [
 		w_id, status, steer_deg, slip_val, rpm, skid
 	]
-	if contact:
-		lbl.add_theme_color_override("font_color", Color(0.7, 0.95, 0.7))
-	else:
-		lbl.add_theme_color_override("font_color", Color(0.9, 0.4, 0.4))
+	var contact_state: int = 1 if contact else 0
+	if int(lbl.get_meta("_last_contact", -1)) != contact_state:
+		lbl.set_meta("_last_contact", contact_state)
+		lbl.add_theme_color_override("font_color", Color(0.7, 0.95, 0.7) if contact else Color(0.9, 0.4, 0.4))

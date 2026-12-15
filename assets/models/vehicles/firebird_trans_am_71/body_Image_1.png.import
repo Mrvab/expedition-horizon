@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b8fxirtlqpovf"
-path="res://.godot/imported/body_Image_1.png-8dd2239649777cf8ec0ad189cb041d0a.ctex"
+path.s3tc="res://.godot/imported/body_Image_1.png-8dd2239649777cf8ec0ad189cb041d0a.s3tc.ctex"
+path.etc2="res://.godot/imported/body_Image_1.png-8dd2239649777cf8ec0ad189cb041d0a.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "813bd4678788a473a08df86a8ec389c0"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/vehicles/firebird_trans_am_71/body_Image_1.png"
-dest_files=["res://.godot/imported/body_Image_1.png-8dd2239649777cf8ec0ad189cb041d0a.ctex"]
+dest_files=["res://.godot/imported/body_Image_1.png-8dd2239649777cf8ec0ad189cb041d0a.s3tc.ctex", "res://.godot/imported/body_Image_1.png-8dd2239649777cf8ec0ad189cb041d0a.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

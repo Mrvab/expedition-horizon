@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b3krwv8wdt4cx"
-path="res://.godot/imported/body_Image_8.png-b0ac50d5c7fd9a2a71fefe907887d259.ctex"
+path.s3tc="res://.godot/imported/body_Image_8.png-b0ac50d5c7fd9a2a71fefe907887d259.s3tc.ctex"
+path.etc2="res://.godot/imported/body_Image_8.png-b0ac50d5c7fd9a2a71fefe907887d259.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "2ea8ad4639f7d25a6d11049303359d3c"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/vehicles/shelby_gt500_67/body_Image_8.png"
-dest_files=["res://.godot/imported/body_Image_8.png-b0ac50d5c7fd9a2a71fefe907887d259.ctex"]
+dest_files=["res://.godot/imported/body_Image_8.png-b0ac50d5c7fd9a2a71fefe907887d259.s3tc.ctex", "res://.godot/imported/body_Image_8.png-b0ac50d5c7fd9a2a71fefe907887d259.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

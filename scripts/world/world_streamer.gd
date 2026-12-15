@@ -108,11 +108,11 @@ class SubTileBatchWorkerTask:
 @export var subtile_high_distance: float = 82.0
 @export var subtile_mid_distance: float = 160.0
 @export var subtile_collision_distance: float = 135.0
-@export var collision_distance: float = 780.0
-@export var vegetation_distance: float = 680.0
-@export var vegetation_unload_distance: float = 960.0
-@export var horizon_cull_distance: float = 2500.0
-@export var unload_distance: float = 3100.0
+@export var collision_distance: float = 420.0
+@export var vegetation_distance: float = 440.0
+@export var vegetation_unload_distance: float = 580.0
+@export var horizon_cull_distance: float = 1950.0
+@export var unload_distance: float = 2450.0
 @export var max_chunks_per_frame: int = 1
 @export var max_concurrent_workers: int = 4
 
@@ -143,6 +143,8 @@ var _pending_macro_rebuilds: Dictionary = {} # Vector3i -> true
 var _col_update_accum: float = 0.0
 var _autosave_accum: float = 0.0
 var _lod_refresh_accum: float = 0.0
+var _biome_check_accum: float = 0.25
+var _last_biome_query_pos: Vector3 = Vector3.ZERO
 var _defer_bg_streaming_ticks: int = 0
 
 var gravity_area: Area3D
@@ -239,8 +241,8 @@ func _setup_ocean_sphere() -> void:
 	var s_mesh: SphereMesh = SphereMesh.new()
 	s_mesh.radius = BiomeManagerClass.PLANET_RADIUS + BiomeManagerClass.WATER_LEVEL - 0.35
 	s_mesh.height = s_mesh.radius * 2.0
-	s_mesh.radial_segments = 160
-	s_mesh.rings = 80
+	s_mesh.radial_segments = 80
+	s_mesh.rings = 40
 
 	var mat: ShaderMaterial = ShaderMaterial.new()
 	mat.shader = load("res://assets/shaders/water.gdshader")
@@ -286,7 +288,7 @@ func _process(delta: float) -> void:
 			_process_veg_upgrade_queue()
 		_process_subtile_worker_queue()
 		if (Time.get_ticks_usec() - work_start_us) < 7500:
-			_process_subtile_preparing_queue(p_pos)
+			_process_subtile_preparing_queue(p_pos, work_start_us)
 
 	# 2. Consume destruction dirty notifications and apply budgeted updates
 	_pull_destruction_dirty_updates()
@@ -307,6 +309,7 @@ func _process(delta: float) -> void:
 		_lod_refresh_accum = 0.0
 
 	var to_unload: Array[Vector3i] = []
+	var macro_shadow_sq: float = 240.0 * 240.0
 	for key in loaded_chunks.keys():
 		var ch: TerrainChunkClass = loaded_chunks[key]
 		var d_sq: float = ch.chunk_center_world.distance_squared_to(p_pos)
@@ -352,8 +355,13 @@ func _process(delta: float) -> void:
 			if ch.has_vegetation:
 				ch.clear_vegetation_keep_landmarks()
 
-		# Horizon culling
-		ch.visible = (d_sq <= cull_dist_sq)
+		# Horizon culling & close macro shadow casting
+		var is_vis: bool = (d_sq <= cull_dist_sq)
+		ch.visible = is_vis
+		if is_vis and ch.mesh_instance and ch.lod_mode != TerrainChunkClass.LODMode.SUBTILED:
+			var want_shadow: int = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if d_sq <= macro_shadow_sq else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if ch.mesh_instance.cast_shadow != want_shadow:
+				ch.mesh_instance.cast_shadow = want_shadow
 
 	for ukey in to_unload:
 		_preparing_subtile_chunks.erase(ukey)
@@ -373,12 +381,16 @@ func _process(delta: float) -> void:
 			_autosave_accum = 0.0
 			destruction_manager.save_dirty_chunks(2)
 
-	# 5. Biome notification check
-	var current_biome_type: int = biome_manager.get_primary_biome_3d(p_dir)
-	if current_biome_type != last_reported_biome:
-		last_reported_biome = current_biome_type
-		var info: Dictionary = biome_manager.get_biome_info_3d(p_dir)
-		biome_changed.emit(info["name"], info["weights"])
+	# 5. Biome notification check (throttled to 4 Hz or >3m move)
+	_biome_check_accum += delta
+	if last_reported_biome == -1 or _biome_check_accum >= 0.25 or p_pos.distance_squared_to(_last_biome_query_pos) > 9.0:
+		_biome_check_accum = 0.0
+		_last_biome_query_pos = p_pos
+		var current_biome_type: int = biome_manager.get_primary_biome_3d(p_dir)
+		if current_biome_type != last_reported_biome:
+			last_reported_biome = current_biome_type
+			var info: Dictionary = biome_manager.get_biome_info_3d(p_dir)
+			biome_changed.emit(info["name"], info["weights"])
 
 ## Prepares and prioritizes Cube-Sphere chunks within horizon distance
 func update_streaming(immediate: bool = false) -> void:
@@ -422,11 +434,21 @@ func update_streaming(immediate: bool = false) -> void:
 			_generate_chunk_immediate(c)
 			count += 1
 
-		# Expand nearest macro chunk(s) immediately so local ground has crisp 0.77m vertices at frame 1
+		# Expand nearest macro chunk(s) & ensure nearby vegetation immediately so local ground & props are ready at frame 1
 		for key in loaded_chunks.keys():
 			var ch: TerrainChunkClass = loaded_chunks[key]
-			if ch.chunk_center_world.distance_to(p_pos) <= 210.0:
+			var d_imm: float = ch.chunk_center_world.distance_to(p_pos)
+			if d_imm <= 210.0 and not ch.subtiles_visible:
 				_expand_chunk_subtiles_immediate(key, ch, p_pos)
+			if d_imm <= minf(vegetation_distance, 340.0) and not ch.has_vegetation and not ch.cached_verts.is_empty():
+				var snap_v := PackedByteArray()
+				if destruction_manager:
+					var s_dict: Dictionary = destruction_manager.get_chunk_snapshot(ch.face_index, ch.chunk_cx, ch.chunk_cy)
+					snap_v = s_dict.get("destroyed_veg_bits", PackedByteArray())
+				var vdata := VegetationSpawnerClass.build_vegetation_data_spherical(
+					ch.face_index, ch.chunk_cx, ch.chunk_cy, chunks_per_face, biome_manager, ch.cached_verts, ch.cached_normals, ch.subdivisions, false, snap_v
+				)
+				ch.apply_vegetation_only(vdata)
 		if settlement_manager:
 			settlement_manager.update_streaming(p_pos, true)
 
@@ -583,17 +605,33 @@ func _process_subtile_worker_queue() -> void:
 			_preparing_subtile_chunks.erase(task.key)
 		applied_batches += 1
 
-## Builds async subtile meshes (<= 8/frame) and BVH colliders (<= 2/frame) across a few frames
-## while keeping macro mesh & collision active so driving never hits a multi-collider stall.
-func _process_subtile_preparing_queue(focus_pos: Vector3) -> void:
+## Builds async subtile meshes (<= 4/frame) and BVH colliders (<= 1/frame) closest to focus_pos first
+## while keeping macro mesh & collision active so driving never hits a multi-collider stall or missing underfoot collider.
+func _process_subtile_preparing_queue(focus_pos: Vector3, work_start_us: int = 0) -> void:
 	if _preparing_subtile_chunks.is_empty():
 		return
-	var mesh_budget: int = 6
+	if work_start_us == 0:
+		work_start_us = Time.get_ticks_usec()
+	var mesh_budget: int = 4
 	var col_budget: int = 1
-	var keys: Array = _preparing_subtile_chunks.keys()
-	for key in keys:
-		if mesh_budget <= 0:
+	var ran_any: bool = false
+	var checked_keys: Dictionary = {}
+	while mesh_budget > 0 and checked_keys.size() < _preparing_subtile_chunks.size():
+		if ran_any and (Time.get_ticks_usec() - work_start_us) >= 7500:
 			break
+		var key: Vector3i = Vector3i(-1, -1, -1)
+		var best_d_sq: float = 1e30
+		for k in _preparing_subtile_chunks.keys():
+			if checked_keys.has(k):
+				continue
+			var chk_c: TerrainChunkClass = loaded_chunks.get(k, null)
+			var c_d_sq: float = chk_c.chunk_center_world.distance_squared_to(focus_pos) if chk_c != null else 1e18
+			if c_d_sq < best_d_sq:
+				best_d_sq = c_d_sq
+				key = k
+		if key.x == -1:
+			break
+		checked_keys[key] = true
 		var ch: TerrainChunkClass = loaded_chunks.get(key, null)
 		if ch == null or ch.subtiles_visible:
 			_preparing_subtile_chunks.erase(key)
@@ -602,30 +640,58 @@ func _process_subtile_preparing_queue(focus_pos: Vector3) -> void:
 			_preparing_subtile_chunks.erase(key)
 			ch.free_subtiles()
 			continue
-		var cursor: int = int(_preparing_subtile_chunks[key])
-		while cursor < 64 and mesh_budget > 0:
-			var sx: int = cursor % 8
-			var sy: int = cursor / 8
+		var entry = _preparing_subtile_chunks[key]
+		var pending_arr: Array[int]
+		if entry is Dictionary and entry.has("pending"):
+			pending_arr = entry["pending"]
+		else:
+			var indices: Array[int] = []
+			for i in range(64):
+				indices.append(i)
+			indices.sort_custom(func(a: int, b: int) -> bool:
+				var sta: TerrainChunkClass.SubTileData = ch.subtiles.get(Vector2i(a % 8, a / 8), null)
+				var stb: TerrainChunkClass.SubTileData = ch.subtiles.get(Vector2i(b % 8, b / 8), null)
+				var da: float = sta.center_world.distance_squared_to(focus_pos) if sta != null else 1e18
+				var db: float = stb.center_world.distance_squared_to(focus_pos) if stb != null else 1e18
+				return da < db
+			)
+			var start_cur: int = int(entry) if not (entry is Dictionary) else int(entry.get("cursor", 0))
+			pending_arr = indices.slice(start_cur)
+		var idx: int = 0
+		var time_exceeded: bool = false
+		while idx < pending_arr.size() and mesh_budget > 0:
+			if ran_any and (Time.get_ticks_usec() - work_start_us) >= 7500:
+				time_exceeded = true
+				break
+			var tile_idx: int = pending_arr[idx]
+			var sx: int = tile_idx % 8
+			var sy: int = tile_idx / 8
 			var st: TerrainChunkClass.SubTileData = ch.subtiles.get(Vector2i(sx, sy), null)
-			if st != null and st.base_ready:
-				var d: float = st.center_world.distance_to(focus_pos)
-				var need_col: bool = (d <= subtile_collision_distance)
-				if need_col and col_budget <= 0:
-					break
-				var snap: Dictionary = destruction_manager.get_subtile_snapshot(key.x, key.y, key.z, sx, sy) if destruction_manager else {}
-				var target_s: int = _desired_subtile_subs(d, not snap.is_empty())
-				var edge_segs: Vector4i = _get_subtile_edge_segs(key.x, key.y, key.z, sx, sy)
-				ch.rebuild_subtile(sx, sy, target_s, edge_segs, snap, need_col, not snap.is_empty(), true)
-				mesh_budget -= 1
-				if need_col:
-					col_budget -= 1
-			cursor += 1
-		if cursor >= 64:
+			if st == null or not st.base_ready:
+				pending_arr.remove_at(idx)
+				continue
+			var d: float = st.center_world.distance_to(focus_pos)
+			var need_col: bool = (d <= subtile_collision_distance)
+			if need_col and col_budget <= 0:
+				idx += 1
+				continue
+			var snap: Dictionary = destruction_manager.get_subtile_snapshot(key.x, key.y, key.z, sx, sy) if destruction_manager else {}
+			var target_s: int = _desired_subtile_subs(d, not snap.is_empty())
+			var edge_segs: Vector4i = _get_subtile_edge_segs(key.x, key.y, key.z, sx, sy)
+			ch.rebuild_subtile(sx, sy, target_s, edge_segs, snap, need_col, not snap.is_empty(), true)
+			mesh_budget -= 1
+			ran_any = true
+			if need_col:
+				col_budget -= 1
+			pending_arr.remove_at(idx)
+		if pending_arr.is_empty():
 			_preparing_subtile_chunks.erase(key)
 			ch.set_subtiled_visible(true)
 			_mark_chunk_border_neighbors_dirty(key)
 		else:
-			_preparing_subtile_chunks[key] = cursor
+			_preparing_subtile_chunks[key] = {"pending": pending_arr}
+		if time_exceeded:
+			break
 
 func _plan_chunk_subtile_lods(key: Vector3i, ch: TerrainChunkClass, focus_pos: Vector3) -> void:
 	for sy in range(8):
@@ -744,12 +810,12 @@ func _process_budgeted_deform_updates(delta: float, focus_pos: Vector3, work_sta
 	var budget_us: int = 7500
 	if work_start_us == 0:
 		work_start_us = Time.get_ticks_usec()
-	# 1. Texture updates (<= 4 per frame, < 0.2ms -> immediate visual tire marks!)
-	if not _pending_tex_tiles.is_empty():
+	# 1. Texture updates (<= 4 per frame, respects work budget)
+	if not _pending_tex_tiles.is_empty() and (Time.get_ticks_usec() - work_start_us) < budget_us:
 		var t_count: int = 0
 		var t_keys: Array = _pending_tex_tiles.keys()
 		for tk in t_keys:
-			if t_count >= 4:
+			if t_count >= 4 or (t_count >= 1 and (Time.get_ticks_usec() - work_start_us) >= budget_us):
 				break
 			_pending_tex_tiles.erase(tk)
 			var c_key := Vector3i(tk.x, tk.y, tk.z)
@@ -764,12 +830,12 @@ func _process_budgeted_deform_updates(delta: float, focus_pos: Vector3, work_sta
 					ch.rebuild_subtile(sx, sy, st.current_subs if st.current_subs > 0 else st.base_subs, edge_segs, snap, st.col_active, true, false)
 			t_count += 1
 
-	# 2. Visual mesh updates (<= 2 per frame, respects frame work budget)
+	# 2. Visual mesh updates (up to 4 per frame within work budget so LOD/border re-stitches finish promptly without spikes)
 	if not _pending_mesh_tiles.is_empty() and (Time.get_ticks_usec() - work_start_us) < budget_us:
 		var m_count: int = 0
 		var m_keys: Array = _pending_mesh_tiles.keys()
 		for tk in m_keys:
-			if m_count >= 2 or (m_count >= 1 and (Time.get_ticks_usec() - work_start_us) >= budget_us):
+			if m_count >= 4 or (m_count >= 1 and (Time.get_ticks_usec() - work_start_us) >= budget_us):
 				break
 			_pending_mesh_tiles.erase(tk)
 			var c_key := Vector3i(tk.x, tk.y, tk.z)
@@ -790,29 +856,53 @@ func _process_budgeted_deform_updates(delta: float, focus_pos: Vector3, work_sta
 						continue
 					var edge_segs: Vector4i = _get_subtile_edge_segs(tk.x, tk.y, tk.z, sx, sy)
 					var want_col: bool = (d <= subtile_collision_distance)
+					var prev_s: int = st.current_subs
 					ch.rebuild_subtile(sx, sy, target_s, edge_segs, snap, want_col, false, true, false)
+					if st.current_subs != prev_s:
+						for dn in [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1)]:
+							var nb: Dictionary = _get_neighbor_tile_coord(tk.x, tk.y, tk.z, sx, sy, dn.x, dn.y)
+							var nb_k := Vector3i(int(nb["face"]), int(nb["cx"]), int(nb["cy"]))
+							var nb_ch: TerrainChunkClass = loaded_chunks.get(nb_k, null)
+							if nb_ch != null and nb_ch.subtiles_visible:
+								_pending_mesh_tiles[Vector4i(nb_k.x, nb_k.y, nb_k.z, int(nb["sx"]) * 8 + int(nb["sy"]))] = true
 			m_count += 1
 
-	# 3. Physics collider updates for tire ruts & rim tiles (throttled every 0.04s, <= 1 per tick)
+	# 3. Physics collider updates prioritized by closest distance to player/vehicle
 	_col_update_accum += delta
-	if _col_update_accum >= 0.04 and not _pending_col_tiles.is_empty() and (Time.get_ticks_usec() - work_start_us) < budget_us:
+	if _col_update_accum >= 0.02 and not _pending_col_tiles.is_empty() and (Time.get_ticks_usec() - work_start_us) < budget_us:
 		_col_update_accum = 0.0
-		var c_keys: Array = _pending_col_tiles.keys()
-		var tk: Vector4i = c_keys[0]
-		_pending_col_tiles.erase(tk)
-		var c_key := Vector3i(tk.x, tk.y, tk.z)
-		var ch: TerrainChunkClass = loaded_chunks.get(c_key, null)
-		if ch != null and ch.subtiles_visible:
-			var sx: int = tk.w / 8
-			var sy: int = tk.w % 8
-			var st: TerrainChunkClass.SubTileData = ch.subtiles.get(Vector2i(sx, sy), null)
-			if st != null and st.base_ready:
-				var d: float = st.center_world.distance_to(focus_pos)
-				var want_col: bool = (d <= subtile_collision_distance)
-				var snap: Dictionary = destruction_manager.get_subtile_snapshot(tk.x, tk.y, tk.z, sx, sy)
-				var edge_segs: Vector4i = _get_subtile_edge_segs(tk.x, tk.y, tk.z, sx, sy)
-				var target_s: int = _desired_subtile_subs(d, not snap.is_empty())
-				ch.rebuild_subtile(sx, sy, target_s, edge_segs, snap, want_col, false, false)
+		var best_tk: Vector4i = Vector4i.ZERO
+		var best_d_sq: float = 1e20
+		var has_best: bool = false
+		for cand_tk in _pending_col_tiles.keys():
+			var c_chk: TerrainChunkClass = loaded_chunks.get(Vector3i(cand_tk.x, cand_tk.y, cand_tk.z), null)
+			if c_chk == null:
+				_pending_col_tiles.erase(cand_tk)
+				continue
+			var cst: TerrainChunkClass.SubTileData = c_chk.subtiles.get(Vector2i(cand_tk.w / 8, cand_tk.w % 8), null)
+			if cst == null:
+				_pending_col_tiles.erase(cand_tk)
+				continue
+			var d_sq_c: float = cst.center_world.distance_squared_to(focus_pos)
+			if d_sq_c < best_d_sq:
+				best_d_sq = d_sq_c
+				best_tk = cand_tk
+				has_best = true
+		if has_best:
+			_pending_col_tiles.erase(best_tk)
+			var c_key := Vector3i(best_tk.x, best_tk.y, best_tk.z)
+			var ch: TerrainChunkClass = loaded_chunks.get(c_key, null)
+			if ch != null and ch.subtiles_visible:
+				var sx: int = best_tk.w / 8
+				var sy: int = best_tk.w % 8
+				var st: TerrainChunkClass.SubTileData = ch.subtiles.get(Vector2i(sx, sy), null)
+				if st != null and st.base_ready:
+					var d: float = st.center_world.distance_to(focus_pos)
+					var want_col: bool = (d <= subtile_collision_distance)
+					var snap: Dictionary = destruction_manager.get_subtile_snapshot(best_tk.x, best_tk.y, best_tk.z, sx, sy)
+					var edge_segs: Vector4i = _get_subtile_edge_segs(best_tk.x, best_tk.y, best_tk.z, sx, sy)
+					var target_s: int = _desired_subtile_subs(d, not snap.is_empty())
+					ch.rebuild_subtile(sx, sy, target_s, edge_segs, snap, want_col, false, false)
 
 	# 4. Distant macro chunk updates (dispatched asynchronously via WorkerThreadPool)
 	if not _pending_macro_rebuilds.is_empty() and active_tasks.size() < max_concurrent_workers + 1:

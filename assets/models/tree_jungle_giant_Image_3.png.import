@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cx2grm0h3wbjn"
-path="res://.godot/imported/tree_jungle_giant_Image_3.png-2117b42a5983a73278712e9f809b5b62.ctex"
+path.s3tc="res://.godot/imported/tree_jungle_giant_Image_3.png-2117b42a5983a73278712e9f809b5b62.s3tc.ctex"
+path.etc2="res://.godot/imported/tree_jungle_giant_Image_3.png-2117b42a5983a73278712e9f809b5b62.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "daf9705b386bfb5cbb6883c7c6bd84ee"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/tree_jungle_giant_Image_3.png"
-dest_files=["res://.godot/imported/tree_jungle_giant_Image_3.png-2117b42a5983a73278712e9f809b5b62.ctex"]
+dest_files=["res://.godot/imported/tree_jungle_giant_Image_3.png-2117b42a5983a73278712e9f809b5b62.s3tc.ctex", "res://.godot/imported/tree_jungle_giant_Image_3.png-2117b42a5983a73278712e9f809b5b62.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bvkxw7qd0tyub"
-path="res://.godot/imported/shard_metal_panel_Image_1.jpg-6891537e2bb2207f464637637b3e9cbb.ctex"
+path.s3tc="res://.godot/imported/shard_metal_panel_Image_1.jpg-6891537e2bb2207f464637637b3e9cbb.s3tc.ctex"
+path.etc2="res://.godot/imported/shard_metal_panel_Image_1.jpg-6891537e2bb2207f464637637b3e9cbb.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "1dace4848b6edecf08c1badb9e7ebb80"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/debris_sketchfab/shard_metal_panel_Image_1.jpg"
-dest_files=["res://.godot/imported/shard_metal_panel_Image_1.jpg-6891537e2bb2207f464637637b3e9cbb.ctex"]
+dest_files=["res://.godot/imported/shard_metal_panel_Image_1.jpg-6891537e2bb2207f464637637b3e9cbb.s3tc.ctex", "res://.godot/imported/shard_metal_panel_Image_1.jpg-6891537e2bb2207f464637637b3e9cbb.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

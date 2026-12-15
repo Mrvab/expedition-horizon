@@ -44,14 +44,9 @@ float fb_noise(vec3 p) {
 }
 
 float fb_fbm(vec3 p) {
-	float s = 0.0;
-	float a = 0.5;
-	for (int o = 0; o < 4; o++) {
-		s += fb_noise(p) * a;
-		p = p * 2.02 + 7.3;
-		a *= 0.5;
-	}
-	return s / 0.9375;
+	float s = fb_noise(p) * 0.65;
+	s += fb_noise(p * 2.04 + 7.3) * 0.35;
+	return s;
 }
 
 void vertex() {

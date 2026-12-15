@@ -32,6 +32,7 @@ const WEATHER_NAMES: Dictionary = {
 var weather_timer: float = 0.0
 var current_wetness: float = 0.0
 var target_wetness: float = 0.0
+var _last_pushed_wetness: float = -1.0
 
 # Particle nodes
 var rain_particles: CPUParticles3D
@@ -106,20 +107,23 @@ func _setup_weather_particles() -> void:
 
 func _process(delta: float) -> void:
 	if target_vehicle_ref and is_instance_valid(target_vehicle_ref):
-		var v_pos: Vector3 = target_vehicle_ref.global_position
-		var up: Vector3 = v_pos.normalized() if v_pos.length_squared() > 1.0 else Vector3.UP
-		var ref_axis: Vector3 = Vector3.UP if absf(up.y) < 0.95 else Vector3.FORWARD
-		var tangent_fwd: Vector3 = (ref_axis - up * ref_axis.dot(up)).normalized()
-		var tangent_east: Vector3 = tangent_fwd.cross(up).normalized()
-		var local_basis: Basis = Basis(tangent_east, up, -tangent_fwd)
-		if rain_particles:
-			rain_particles.global_position = v_pos + up * 16.0
-			rain_particles.transform.basis = local_basis
-			rain_particles.gravity = -up * 32.0
-		if snow_particles:
-			snow_particles.global_position = v_pos + up * 8.0
-			snow_particles.transform.basis = local_basis
-			snow_particles.gravity = (-up * 5.0 + tangent_east * 10.0)
+		var rain_on: bool = (rain_particles != null and rain_particles.emitting)
+		var snow_on: bool = (snow_particles != null and snow_particles.emitting)
+		if rain_on or snow_on:
+			var v_pos: Vector3 = target_vehicle_ref.global_position
+			var up: Vector3 = v_pos.normalized() if v_pos.length_squared() > 1.0 else Vector3.UP
+			var ref_axis: Vector3 = Vector3.UP if absf(up.y) < 0.95 else Vector3.FORWARD
+			var tangent_fwd: Vector3 = (ref_axis - up * ref_axis.dot(up)).normalized()
+			var tangent_east: Vector3 = tangent_fwd.cross(up).normalized()
+			var local_basis: Basis = Basis(tangent_east, up, -tangent_fwd)
+			if rain_on:
+				rain_particles.global_position = v_pos + up * 16.0
+				rain_particles.transform.basis = local_basis
+				rain_particles.gravity = -up * 32.0
+			if snow_on:
+				snow_particles.global_position = v_pos + up * 8.0
+				snow_particles.transform.basis = local_basis
+				snow_particles.gravity = (-up * 5.0 + tangent_east * 10.0)
 
 	if auto_weather_cycle:
 		weather_timer += delta
@@ -128,7 +132,9 @@ func _process(delta: float) -> void:
 			_cycle_to_next_weather()
 
 	current_wetness = move_toward(current_wetness, target_wetness, 0.25 * delta)
-	_update_terrain_wetness(current_wetness)
+	if absf(current_wetness - _last_pushed_wetness) > 0.002:
+		_last_pushed_wetness = current_wetness
+		_update_terrain_wetness(current_wetness)
 
 func set_weather(w_type: WeatherType) -> void:
 	current_weather = w_type

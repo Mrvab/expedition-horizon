@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://drkxf8lwo16w6"
-path="res://.godot/imported/bldg_old_house_wooden_bldg_old_house_wooden_atlas.jpg-2f9620b16d2c038dc5215d1fad49372f.ctex"
+path.s3tc="res://.godot/imported/bldg_old_house_wooden_bldg_old_house_wooden_atlas.jpg-2f9620b16d2c038dc5215d1fad49372f.s3tc.ctex"
+path.etc2="res://.godot/imported/bldg_old_house_wooden_bldg_old_house_wooden_atlas.jpg-2f9620b16d2c038dc5215d1fad49372f.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "0c38eb30634fcc8d6208f7363f20ace3"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/buildings_sketchfab/bldg_old_house_wooden_bldg_old_house_wooden_atlas.jpg"
-dest_files=["res://.godot/imported/bldg_old_house_wooden_bldg_old_house_wooden_atlas.jpg-2f9620b16d2c038dc5215d1fad49372f.ctex"]
+dest_files=["res://.godot/imported/bldg_old_house_wooden_bldg_old_house_wooden_atlas.jpg-2f9620b16d2c038dc5215d1fad49372f.s3tc.ctex", "res://.godot/imported/bldg_old_house_wooden_bldg_old_house_wooden_atlas.jpg-2f9620b16d2c038dc5215d1fad49372f.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

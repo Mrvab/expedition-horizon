@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b0uswtxf8q8dv"
-path="res://.godot/imported/landmark_firewatch_Image_2.png-901aed2ea46fb72a56eee2f3dbf6b1b5.ctex"
+path.s3tc="res://.godot/imported/landmark_firewatch_Image_2.png-901aed2ea46fb72a56eee2f3dbf6b1b5.s3tc.ctex"
+path.etc2="res://.godot/imported/landmark_firewatch_Image_2.png-901aed2ea46fb72a56eee2f3dbf6b1b5.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "c7cd7ceb36346ce0a489a05273f43051"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/landmark_firewatch_Image_2.png"
-dest_files=["res://.godot/imported/landmark_firewatch_Image_2.png-901aed2ea46fb72a56eee2f3dbf6b1b5.ctex"]
+dest_files=["res://.godot/imported/landmark_firewatch_Image_2.png-901aed2ea46fb72a56eee2f3dbf6b1b5.s3tc.ctex", "res://.godot/imported/landmark_firewatch_Image_2.png-901aed2ea46fb72a56eee2f3dbf6b1b5.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

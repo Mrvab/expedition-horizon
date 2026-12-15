@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b73yaf225e8ku"
-path="res://.godot/imported/bldg_apartment_01_Image_5.jpg-c5c3183ad0e067b4c1ec43aa70d27d88.ctex"
+path.s3tc="res://.godot/imported/bldg_apartment_01_Image_5.jpg-c5c3183ad0e067b4c1ec43aa70d27d88.s3tc.ctex"
+path.etc2="res://.godot/imported/bldg_apartment_01_Image_5.jpg-c5c3183ad0e067b4c1ec43aa70d27d88.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "74f14ef93795b6a52047d8adce728e16"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/buildings_sketchfab/bldg_apartment_01_Image_5.jpg"
-dest_files=["res://.godot/imported/bldg_apartment_01_Image_5.jpg-c5c3183ad0e067b4c1ec43aa70d27d88.ctex"]
+dest_files=["res://.godot/imported/bldg_apartment_01_Image_5.jpg-c5c3183ad0e067b4c1ec43aa70d27d88.s3tc.ctex", "res://.godot/imported/bldg_apartment_01_Image_5.jpg-c5c3183ad0e067b4c1ec43aa70d27d88.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

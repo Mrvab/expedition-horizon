@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://caa42a7hdl6pf"
-path="res://.godot/imported/flower_meadow_cluster_Image_4.png-a745f23968d51eda776962d8e55ebd5f.ctex"
+path.s3tc="res://.godot/imported/flower_meadow_cluster_Image_4.png-a745f23968d51eda776962d8e55ebd5f.s3tc.ctex"
+path.etc2="res://.godot/imported/flower_meadow_cluster_Image_4.png-a745f23968d51eda776962d8e55ebd5f.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "3cb3be79349c1765a77daae997b29c58"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/flower_meadow_cluster_Image_4.png"
-dest_files=["res://.godot/imported/flower_meadow_cluster_Image_4.png-a745f23968d51eda776962d8e55ebd5f.ctex"]
+dest_files=["res://.godot/imported/flower_meadow_cluster_Image_4.png-a745f23968d51eda776962d8e55ebd5f.s3tc.ctex", "res://.godot/imported/flower_meadow_cluster_Image_4.png-a745f23968d51eda776962d8e55ebd5f.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

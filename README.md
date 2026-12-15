@@ -27,6 +27,18 @@ Drive classic V8 muscle cars across a seamless 3,000-meter spherical planet span
 | :---: | :---: |
 | ![RPG-7 cratering and ballistic surface chips](screenshots/gameplay_destructible_crater.png) | ![Realistic Firebird tire tracks and drift scuffing](screenshots/gameplay_tire_tracks.png) |
 
+| Inter-Biome Highway & Bridge Network | Survey Map with 13 Routes & Settlements |
+| :---: | :---: |
+| ![Inter-biome highway and bridge crossing](screenshots/gameplay_v002_highway_bridge.png) | ![Survey radar showing highways, cities, villages and camps](screenshots/gameplay_v002_road_network_map.png) |
+
+| Multi-Block Biome Capital City (`Verdant Harbor`) | Villages with Neutral & Helper NPCs |
+| :---: | :---: |
+| ![Multi-block city skyline with avenues and parks](screenshots/gameplay_v002_city_skyline.png) | ![Village intersection with roaming NPCs](screenshots/gameplay_v002_village_npcs.png) |
+
+| Pre-Fractured Blender Building Destruction | Biome Looter Camps & Raider Combat |
+| :---: | :---: |
+| ![Localized RPG wall breach exposing walkable interior](screenshots/gameplay_v002_building_breach.png) | ![Biome Looter Camp firefight in Emerald Rainforest](screenshots/gameplay_v002_looter_camp_combat.png) |
+
 ---
 
 ## 🚀 Quick Start (Windows, macOS & Linux)
@@ -88,7 +100,7 @@ With Godot 4.7 export templates installed (`Editor → Manage Export Templates`)
 # Export + create release archives & SHA256SUMS.txt in builds/packages/
 ./build_executables.sh --package
 ```
-Tagging a release (`git tag v0.1.0 && git push origin v0.1.0`) also triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build and publish all three OS packages automatically.
+Tagging a release (`git tag v0.0.2 && git push origin v0.0.2`) also triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build and publish all three OS packages automatically.
 
 ---
 
@@ -109,7 +121,22 @@ Tagging a release (`git tag v0.1.0 && git push origin v0.1.0`) also triggers [`.
 - **16 Canonical Planetary Landmarks**: Including *Boreas Firewatch Lookout*, *Deep-Range Radar Observatory*, *Overgrown Step Pyramid Ruins*, *Crashed Bush Plane*, *Ancient Sandstone Arch*, *Hidden Pine Ridge Cabin*, *Alpine Summit Lodge*, *Exodus Ark Launch Cradle*, and more.
 - **Planetary Topographic Survey Radar (`M`)**: Cached spherical elevation map displaying coastlines, river channels, biome terrain colors, elevation contours, GPS coordinates, and landmark discovery markers.
 
-### 2. Three Curated V8 Muscle Cars
+### 2. Multi-Block Cities, Villages & Inter-Biome Road Network (`v0.0.2`)
+- **4 Biome Capital Cities & 8 Villages (`SettlementManager`, `SettlementLayout`)**: Distinct urban layouts (`CITY_GRID_RING`, `CITY_BOULEVARD_DISTRICTS`, `CITY_RADIAL_HUB`, `VILLAGE_ORGANIC_CLUSTER`) featuring multi-block avenues, crosswalks, parks, MultiMesh street furniture, and 140+ structures streamed dynamically within frame budgets.
+- **Geodesic Inter-Biome Road Network (`RoadNetwork`)**: 13 slope-aware A* / Catmull-Rom routes (`2,941` segments, `5` water-crossing bridges, `105` roadside furniture clusters) connecting every city and village with paved driving traction and Survey Radar (`M`) polyline overlays.
+
+### 3. Real-Time Building & Tree Destruction + Safe-House Fortification (`v0.0.2`)
+- **Blender-to-Godot Pre-Fractured Buildings (`EnterableBuilding`, `DestructibleBuilding`)**: 23 validated enterable Sketchfab buildings with UV2 piece-id bitmasks, single-pass shaders, and per-piece `ConcavePolygonShape3D` colliders — enabling localized wall breaches into walkable lit interiors, cascading structural collapse into `rubble_sketchfab`, and incremental `ZSTD` partial-damage persistence.
+- **Destructible Trees, Explosive Barrels & Pooled FX (`DestructionFXPool`, `WeaponFX`)**: RPG-7 and combat impacts fell MultiMesh trees (`spawn_fallen_tree`), trigger explosive red barrel chains, and recycle pooled rigid slabs and debris shards.
+- **Safe-House Base-Building (`BaseBuildManager`, `[B]`)**: Snap doors, reinforced doors, window barricades, firing-port walls, stair ramps, spike barriers, beds (heal + advance to dawn), workbenches (repair + ammo refill), storage crates, and shadow-free lanterns onto building opening sockets.
+
+### 4. Living World NPCs & Biome Looter Camps (`v0.0.2`)
+- **3 Mixamo-Retargeted Humanoid NPC Archetypes (`NPCManager`, `NPCCharacter`)**:
+  - **Neutral Settlers**: Civilian men and women patrolling towns peacefully unless provoked.
+  - **Helper Peacekeepers**: Armed town guards with per-settlement tolerance (`AVOID_CONFLICT` warnings before turning hostile).
+  - **Hostile Looter Raiders**: Guard **8 Biome Looter Camps** (2 per biome with tents, watchtowers, campfires, barricades, and palisades) and engage players, neutrals, helpers, and zombies on sight.
+
+### 5. Three Curated V8 Muscle Cars
 Cycle anytime with **`V`** and enter/exit with **`E`**:
 1. **1971 Pontiac Firebird Trans Am 455** (`205 km/h` top speed)
 2. **1969 Dodge Charger R/T** (`212 km/h` top speed)
@@ -117,7 +144,7 @@ Cycle anytime with **`V`** and enter/exit with **`E`**:
 
 - **Vehicle Physics (`VehicleController`)**: Rate-limited Ackermann steering (`VehicleInput`), dynamic weight transfer, anti-roll bars, aerodynamic downforce/drag, multi-surface traction modulation, nitro boost (`Shift`), handbrake drifting (`Space`), and live telemetry diagnostics (`F3` / `` ` ``).
 
-### 3. On-Foot Parkour, 6-Weapon Arsenal & Zombie Encounters
+### 6. On-Foot Parkour, 6-Weapon Arsenal & Zombie Encounters
 - **Third-Person Mechanic Character (`PlayerCharacter`)**: Seamless enter/exit (`E`), walking/running, variable-height & running jumps (`Space`), ground and air dashes (`Q`), slope-boosted slides & crouch (`Ctrl`), and water wading.
 - **6-Weapon Combat System (`WeaponCatalog`, `WeaponFX`, `WeaponPoseModifier`)**:
   - `[1]` **Fire Axe** (melee cleave)
@@ -130,7 +157,7 @@ Cycle anytime with **`V`** and enter/exit with **`E`**:
 - **3 Streaming Zombie Archetypes (`ZombieManager`, `ZombieCharacter`)**:
   - **Infected Walker**, **Cyber Stalker (Runner)**, and **Hazmat Brute** with Mixamo animations, patrol/chase/attack AI, high-speed vehicle ramming, and player dash/combat knockdowns.
 
-### 4. Dynamic Atmosphere, Cameras & Multi-Channel Audio
+### 7. Dynamic Atmosphere, Cameras & Multi-Channel Audio
 - **24-Hour Day/Night Cycle (`T`)**: Rayleigh/Mie planetary sky shader, sun/moon shadows, twinkling starfield, Milky Way, and 330 GPU-instanced low-poly clouds.
 - **5 Dynamic Weather Presets (`Y`)**: *Clear & Sunny*, *Tropical Rainstorm* (with storm lightning & wet terrain), *Alpine Blizzard*, *Valley Inversion Fog*, and *Aurora Borealis*.
 - **Multi-Mode Cameras (`C` / `P`)**: Dynamic Chase Camera (with RMB 360° orbit), Hood Camera, Cockpit Camera, and Scenic Drone Photo Mode (`P`).
@@ -147,7 +174,8 @@ Cycle anytime with **`V`** and enter/exit with **`E`**:
 | **Switch Muscle Car** | `V` | `V` |
 | **Jump / Handbrake** | `Spacebar` | `Spacebar` |
 | **Sprint / Nitro Boost** | `Left Shift` | `Left Shift` |
-| **Ground / Air Dash** | `Q` | — |
+| **Ground / Air Dash / Lock Door** | `Q` | — |
+| **Safe-House Build Mode** | `B` (Click Place / `R` Rotate / Scroll Cycle) | — |
 | **Slide / Crouch** | `Ctrl` | — |
 | **Attack / Shoot** | `Left Click` or `F` | — |
 | **Aim / Scope / Orbit Camera** | `Right Click` (Hold) or `Z` (Toggle) | `Right Click + Drag` (360° Orbit) |
@@ -183,6 +211,12 @@ godot --headless --path . -s res://scripts/test_audio_and_vfx_shaders.gd
 godot --headless --path . -s res://scripts/test_world_topography_and_biomes.gd
 godot --headless --path . -s res://scripts/test_destructible_planet.gd
 godot --headless --path . -s res://scripts/test_sky_day_night_visuals.gd
+godot --headless --path . -s res://scripts/test_road_network_and_cities.gd
+godot --headless --path . -s res://scripts/test_settlements_and_destruction.gd
+godot --headless --path . -s res://scripts/test_enterable_buildings_and_safehouse.gd
+godot --headless --path . -s res://scripts/test_realtime_sketchfab_destruction.gd
+godot --headless --path . -s res://scripts/test_npcs_and_camps.gd
+godot --headless --path . -s res://tools/road_auditor.gd
 ```
 
 ---
@@ -203,9 +237,13 @@ Contributions, bug reports, and ideas are welcome via GitHub Issues & Pull Reque
 
 - **Source Code & Project Scripts**: Licensed under the **[MIT License](LICENSE)**.
 - **3D Models, Audio & Third-Party Shaders**: Distributed under their respective Creative Commons / MIT licenses (`CC0`, `CC-BY 3.0/4.0`, `MIT`). Full attributions are documented in:
+  - [`ATTRIBUTION.md`](ATTRIBUTION.md)
   - [`assets/audio/CREDITS.md`](assets/audio/CREDITS.md)
   - [`assets/shaders/CREDITS.md`](assets/shaders/CREDITS.md)
   - [`assets/models/player/ATTRIBUTION.md`](assets/models/player/ATTRIBUTION.md)
   - [`assets/models/weapons/ATTRIBUTION.md`](assets/models/weapons/ATTRIBUTION.md)
   - [`assets/models/zombies/ATTRIBUTION.md`](assets/models/zombies/ATTRIBUTION.md)
+  - [`assets/models/npcs/ATTRIBUTION.md`](assets/models/npcs/ATTRIBUTION.md)
+  - [`assets/models/camps/ATTRIBUTION.md`](assets/models/camps/ATTRIBUTION.md)
+  - [`assets/models/base_building/ATTRIBUTION.md`](assets/models/base_building/ATTRIBUTION.md)
   - [`SKETCHFAB_ASSETS_REPORT.md`](SKETCHFAB_ASSETS_REPORT.md)

@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://e43flt5o3nn1"
-path="res://.godot/imported/prop_container_Image_1.jpg-840bc626dac6f8853e51fd4e5e449fd4.ctex"
+path.s3tc="res://.godot/imported/prop_container_Image_1.jpg-840bc626dac6f8853e51fd4e5e449fd4.s3tc.ctex"
+path.etc2="res://.godot/imported/prop_container_Image_1.jpg-840bc626dac6f8853e51fd4e5e449fd4.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "1dace4848b6edecf08c1badb9e7ebb80"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/settlement_props/prop_container_Image_1.jpg"
-dest_files=["res://.godot/imported/prop_container_Image_1.jpg-840bc626dac6f8853e51fd4e5e449fd4.ctex"]
+dest_files=["res://.godot/imported/prop_container_Image_1.jpg-840bc626dac6f8853e51fd4e5e449fd4.s3tc.ctex", "res://.godot/imported/prop_container_Image_1.jpg-840bc626dac6f8853e51fd4e5e449fd4.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

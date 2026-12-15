@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dabbwehc3jdvs"
-path="res://.godot/imported/prop_barrels_Image_2.jpg-559a819560cfdd8e396ec94153fe3d42.ctex"
+path.s3tc="res://.godot/imported/prop_barrels_Image_2.jpg-559a819560cfdd8e396ec94153fe3d42.s3tc.ctex"
+path.etc2="res://.godot/imported/prop_barrels_Image_2.jpg-559a819560cfdd8e396ec94153fe3d42.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "1da8d54564b419f013abd1b5d509ad02"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/settlement_props/prop_barrels_Image_2.jpg"
-dest_files=["res://.godot/imported/prop_barrels_Image_2.jpg-559a819560cfdd8e396ec94153fe3d42.ctex"]
+dest_files=["res://.godot/imported/prop_barrels_Image_2.jpg-559a819560cfdd8e396ec94153fe3d42.s3tc.ctex", "res://.godot/imported/prop_barrels_Image_2.jpg-559a819560cfdd8e396ec94153fe3d42.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

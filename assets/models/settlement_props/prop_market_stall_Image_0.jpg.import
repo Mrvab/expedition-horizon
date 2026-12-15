@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bivwrk3ql23uv"
-path="res://.godot/imported/prop_market_stall_Image_0.jpg-cc07e34660a24a2de2c30b406ad5b3dd.ctex"
+path.s3tc="res://.godot/imported/prop_market_stall_Image_0.jpg-cc07e34660a24a2de2c30b406ad5b3dd.s3tc.ctex"
+path.etc2="res://.godot/imported/prop_market_stall_Image_0.jpg-cc07e34660a24a2de2c30b406ad5b3dd.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "28fdc7a71fd9ad488b7654493d83df2f"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/settlement_props/prop_market_stall_Image_0.jpg"
-dest_files=["res://.godot/imported/prop_market_stall_Image_0.jpg-cc07e34660a24a2de2c30b406ad5b3dd.ctex"]
+dest_files=["res://.godot/imported/prop_market_stall_Image_0.jpg-cc07e34660a24a2de2c30b406ad5b3dd.s3tc.ctex", "res://.godot/imported/prop_market_stall_Image_0.jpg-cc07e34660a24a2de2c30b406ad5b3dd.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

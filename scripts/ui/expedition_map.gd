@@ -17,6 +17,7 @@ var is_open: bool = false
 var explored_cells: Dictionary = {} # Vector2i (lat_deg, lon_deg) -> true
 var landmark_pois: Array[Dictionary] = []
 var settlement_pois: Array[Dictionary] = []
+var camp_pois: Array[Dictionary] = []
 var road_polylines: Array[Dictionary] = []
 var safehouse_marker_dir: Vector3 = Vector3.ZERO
 var safehouse_marker_name: String = "Safe-House"
@@ -64,6 +65,9 @@ var _last_topo_fwd: Vector3 = Vector3.ZERO
 var _last_topo_ms: int = -10000
 var _topo_heights: PackedFloat32Array = PackedFloat32Array()
 var _topo_colors: PackedColorArray = PackedColorArray()
+var _topo_bytes: PackedByteArray = PackedByteArray()
+var _map_redraw_accum: float = 0.0
+var _last_coords_key: Vector3i = Vector3i(999999, 999999, 999999)
 
 func _ready() -> void:
 	layer = 12
@@ -92,6 +96,7 @@ func reset_for_new_seed(new_biome_mgr: RefCounted) -> void:
 func _init_landmarks() -> void:
 	landmark_pois.clear()
 	settlement_pois.clear()
+	camp_pois.clear()
 	road_polylines = []
 	if biome_manager and "PLANET_LANDMARKS" in biome_manager:
 		for l in biome_manager.PLANET_LANDMARKS:
@@ -114,6 +119,16 @@ func _init_landmarks() -> void:
 				"dir": (s.get("dir", Vector3.UP) as Vector3).normalized(),
 				"elevation": float(s.get("elevation", 20.0)),
 				"icon": "🏙️" if is_city else "🏘️",
+				"discovered": false,
+			})
+	if biome_manager and biome_manager.has_method("get_looter_camps"):
+		for cp in biome_manager.get_looter_camps():
+			camp_pois.append({
+				"name": str(cp.get("name", "Looter Camp")),
+				"biome_key": str(cp.get("biome_key", "")),
+				"dir": (cp.get("dir", Vector3.UP) as Vector3).normalized(),
+				"elevation": float(cp.get("elevation", 20.0)),
+				"icon": "⛺",
 				"discovered": false,
 			})
 	if biome_manager and "road_network" in biome_manager and biome_manager.road_network != null and biome_manager.road_network.has_method("get_map_polylines"):
@@ -226,7 +241,7 @@ func toggle_map() -> void:
 		_refresh_topo_texture(true)
 		map_viewport_rect.queue_redraw()
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not target_vehicle or not is_instance_valid(target_vehicle):
 		return
 
@@ -242,8 +257,14 @@ func _process(_delta: float) -> void:
 		update_exploration()
 
 	if is_open:
-		coords_label.text = "GPS: LAT: %+05.1f°  |  LON: %+06.1f°  |  ALT: %dm" % [lat_deg, lon_deg, int(alt_m)]
-		map_viewport_rect.queue_redraw()
+		var ck := Vector3i(int(round(lat_deg * 10.0)), int(round(lon_deg * 10.0)), int(alt_m))
+		if ck != _last_coords_key:
+			_last_coords_key = ck
+			coords_label.text = "GPS: LAT: %+05.1f°  |  LON: %+06.1f°  |  ALT: %dm" % [lat_deg, lon_deg, int(alt_m)]
+		_map_redraw_accum += delta
+		if _map_redraw_accum >= 0.066:
+			_map_redraw_accum = 0.0
+			map_viewport_rect.queue_redraw()
 
 func update_exploration() -> void:
 	if not target_vehicle or not is_instance_valid(target_vehicle):
@@ -286,9 +307,19 @@ func update_exploration() -> void:
 		if spoi["discovered"]:
 			settlement_disc += 1
 
+	var camp_disc: int = 0
+	for cpoi in camp_pois:
+		var c_ldir: Vector3 = cpoi["dir"]
+		var c_dot: float = clampf(p_dir.dot(c_ldir), -1.0, 1.0)
+		var c_arc: float = planet_r * acos(c_dot)
+		if not cpoi["discovered"] and c_arc < exploration_reveal_radius:
+			cpoi["discovered"] = true
+		if cpoi["discovered"]:
+			camp_disc += 1
+
 	if is_open:
 		var pct: float = clampf(float(explored_cells.size()) / 1.6, 0.0, 100.0)
-		stats_label.text = "Landmarks: %d/%d  ·  Settlements: %d/%d  ·  Explored: %.1f%%" % [discovered_count, landmark_pois.size(), settlement_disc, settlement_pois.size(), pct]
+		stats_label.text = "Landmarks: %d/%d  ·  Settlements: %d/%d  ·  Camps: %d/%d  ·  Explored: %.1f%%" % [discovered_count, landmark_pois.size(), settlement_disc, settlement_pois.size(), camp_disc, camp_pois.size(), pct]
 
 func _get_vehicle_frame() -> Dictionary:
 	var planet_r: float = biome_manager.PLANET_RADIUS if (biome_manager and "PLANET_RADIUS" in biome_manager) else 3000.0
@@ -368,9 +399,13 @@ func _refresh_topo_texture(force: bool = false) -> void:
 		_topo_img = Image.create(n, n, false, Image.FORMAT_RGBA8)
 		_topo_heights.resize(n * n)
 		_topo_colors.resize(n * n)
+		_topo_bytes.resize(n * n * 4)
 
 	var water_level: float = biome_manager.WATER_LEVEL if "WATER_LEVEL" in biome_manager else 14.0
 	var has_river: bool = biome_manager.has_method("get_river_factor_3d")
+	var has_fast_sample: bool = biome_manager.has_method("sample_base_vertex_3d")
+	var dm = biome_manager.get("destruction_manager") if ("destruction_manager" in biome_manager) else null
+	var has_any_def: bool = dm != null and (not dm.has_method("has_any_deforms") or dm.has_any_deforms())
 
 	for py in range(n):
 		var ny: float = ((float(py) + 0.5) / float(n)) * 2.0 - 1.0
@@ -387,9 +422,19 @@ func _refresh_topo_texture(force: bool = false) -> void:
 				var theta: float = (r_norm * radar_range) / planet_r
 				var t_dir: Vector3 = (nx * v_right - ny * v_fwd) / r_norm
 				sample_dir = (v_up * cos(theta) + t_dir * sin(theta)).normalized()
-			var h: float = biome_manager.get_height_3d(sample_dir)
-			var rf: float = biome_manager.get_river_factor_3d(sample_dir) if has_river else 0.0
-			var w: Dictionary = biome_manager.get_biome_weights_3d(sample_dir, h)
+			var h: float
+			var rf: float
+			var w: Dictionary
+			if has_fast_sample:
+				var sv: Dictionary = biome_manager.sample_base_vertex_3d(sample_dir)
+				var base_h: float = float(sv["base_height"])
+				h = dm.apply_height_deformation(sample_dir, base_h) if has_any_def else base_h
+				rf = float(sv["river_factor"])
+				w = sv["weights"]
+			else:
+				h = biome_manager.get_height_3d(sample_dir)
+				rf = biome_manager.get_river_factor_3d(sample_dir) if has_river else 0.0
+				w = biome_manager.get_biome_weights_3d(sample_dir, h)
 			_topo_heights[idx] = h
 			_topo_colors[idx] = _sample_topo_biome_color(h, rf, w, water_level)
 
@@ -397,10 +442,14 @@ func _refresh_topo_texture(force: bool = false) -> void:
 		var ny: float = ((float(py) + 0.5) / float(n)) * 2.0 - 1.0
 		for px in range(n):
 			var idx: int = py * n + px
+			var b_off: int = idx * 4
 			var nx: float = ((float(px) + 0.5) / float(n)) * 2.0 - 1.0
 			var r_norm: float = sqrt(nx * nx + ny * ny)
 			if r_norm >= 1.0 or _topo_heights[idx] < -5000.0:
-				_topo_img.set_pixel(px, py, Color(0.0, 0.0, 0.0, 0.0))
+				_topo_bytes[b_off] = 0
+				_topo_bytes[b_off + 1] = 0
+				_topo_bytes[b_off + 2] = 0
+				_topo_bytes[b_off + 3] = 0
 				continue
 
 			var h: float = _topo_heights[idx]
@@ -439,12 +488,12 @@ func _refresh_topo_texture(force: bool = false) -> void:
 
 			var edge_aa: float = clampf((1.0 - r_norm) * 42.0, 0.0, 1.0)
 			var vig: float = lerpf(1.0, 0.84, r_norm * r_norm)
-			col.r *= vig
-			col.g *= vig
-			col.b *= vig
-			col.a = 0.95 * edge_aa
-			_topo_img.set_pixel(px, py, col)
+			_topo_bytes[b_off] = clampi(int(round(col.r * vig * 255.0)), 0, 255)
+			_topo_bytes[b_off + 1] = clampi(int(round(col.g * vig * 255.0)), 0, 255)
+			_topo_bytes[b_off + 2] = clampi(int(round(col.b * vig * 255.0)), 0, 255)
+			_topo_bytes[b_off + 3] = clampi(int(round(0.95 * edge_aa * 255.0)), 0, 255)
 
+	_topo_img.set_data(n, n, false, Image.FORMAT_RGBA8, _topo_bytes)
 	if _topo_tex == null:
 		_topo_tex = ImageTexture.create_from_image(_topo_img)
 	else:
@@ -593,6 +642,30 @@ func _on_draw_map() -> void:
 			var lbl_fs: int = 11 if is_city else 10
 			map_viewport_rect.draw_string(default_font, lbl_pos + Vector2(1, 1), lbl_str, HORIZONTAL_ALIGNMENT_LEFT, -1, lbl_fs, Color(0.02, 0.04, 0.07, 0.9))
 			map_viewport_rect.draw_string(default_font, lbl_pos, lbl_str, HORIZONTAL_ALIGNMENT_LEFT, -1, lbl_fs, Color(0.86, 1.0, 0.94) if is_city else Color(1.0, 0.88, 0.68))
+
+	# Plot Biome Looter Camps on Spherical Radar
+	for cpoi in camp_pois:
+		var c_ldir: Vector3 = cpoi["dir"]
+		var c_dot: float = clampf(v_up.dot(c_ldir), -1.0, 1.0)
+		var c_arc: float = planet_r * acos(c_dot)
+		if c_arc <= radar_range:
+			var raw_c: Vector3 = c_ldir - v_up * c_dot
+			var cdx: float = 0.0
+			var cdy: float = 0.0
+			if raw_c.length_squared() > 0.000001:
+				var c_dir: Vector3 = raw_c.normalized()
+				cdx = c_dir.dot(v_right)
+				cdy = -c_dir.dot(v_fwd)
+			var c_pt: Vector2 = center + Vector2(cdx, cdy) * ((c_arc / radar_range) * radar_pixel_radius)
+			var tri := PackedVector2Array([
+				c_pt + Vector2(0, -6.5),
+				c_pt + Vector2(6.0, 5.0),
+				c_pt + Vector2(-6.0, 5.0),
+			])
+			map_viewport_rect.draw_colored_polygon(tri, Color(0.95, 0.28, 0.22, 0.92))
+			map_viewport_rect.draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[0]]), Color(1.0, 0.85, 0.72, 0.9), 1.1)
+			var clbl: String = "%s %s" % [cpoi["icon"], cpoi["name"]] if cpoi["discovered"] else "%s Looter Camp (%s)" % [cpoi["icon"], str(cpoi["biome_key"]).capitalize()]
+			map_viewport_rect.draw_string(default_font, c_pt + Vector2(9, 4), clbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0, 0.68, 0.58))
 
 	# Draw Claimed Safe-House Home Beacon
 	if safehouse_marker_dir.length_squared() > 0.5:

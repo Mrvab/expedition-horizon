@@ -56,6 +56,7 @@ var cumulus_counts: Array[int] = []
 var high_counts: Array[int] = []
 
 var wind_axis: Vector3 = Vector3(0.18, 0.96, -0.22).normalized()
+var wind_drift_angle: float = 0.0
 var target_ref: Node3D = null
 
 func _ready() -> void:
@@ -105,6 +106,8 @@ func _load_cloud_assets() -> void:
 	if sh:
 		cloud_material = ShaderMaterial.new()
 		cloud_material.shader = sh
+		cloud_material.set_shader_parameter("wind_axis", wind_axis)
+		cloud_material.set_shader_parameter("wind_drift_angle", wind_drift_angle)
 	else:
 		fallback_material = StandardMaterial3D.new()
 		fallback_material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
@@ -236,6 +239,12 @@ func _spawn_clouds() -> void:
 		stratus_multimesh_inst = high_layers[0]
 
 	_apply_all_transforms()
+	if cloud_material:
+		set_physics_process(false)
+		set_process(true)
+	else:
+		set_physics_process(true)
+		set_process(false)
 
 func _register_cloud(dir: Vector3, c_radius: float, s_vec: Vector3, is_high: bool, variant_idx: int, yaw: float, speed_mult: float) -> void:
 	cloud_dirs.append(dir)
@@ -258,6 +267,7 @@ func _build_multimesh_layer(layer_name: String, mesh_res: Mesh, count: int, mat:
 	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	inst.material_override = mat
 	inst.extra_cull_margin = 5000.0
+	inst.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -297,7 +307,13 @@ func _apply_all_transforms() -> void:
 				mm.set_instance_transform(inst_idx, xform)
 
 func _process(delta: float) -> void:
-	if cumulus_layers.is_empty() and high_layers.is_empty():
+	if cloud_material == null:
+		return
+	wind_drift_angle = fmod(wind_drift_angle + drift_angular_speed * delta, TAU)
+	cloud_material.set_shader_parameter("wind_drift_angle", wind_drift_angle)
+
+func _physics_process(delta: float) -> void:
+	if cloud_material != null or (cumulus_layers.is_empty() and high_layers.is_empty()):
 		return
 
 	for i in range(cloud_dirs.size()):

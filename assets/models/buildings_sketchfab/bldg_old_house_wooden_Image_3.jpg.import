@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cx1kgd7mgl1i"
-path="res://.godot/imported/bldg_old_house_wooden_Image_3.jpg-52959953cc1d9db9a6822029936de1f4.ctex"
+path.s3tc="res://.godot/imported/bldg_old_house_wooden_Image_3.jpg-52959953cc1d9db9a6822029936de1f4.s3tc.ctex"
+path.etc2="res://.godot/imported/bldg_old_house_wooden_Image_3.jpg-52959953cc1d9db9a6822029936de1f4.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "0d0edf33a9a47b382cb9b6e953df7097"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/buildings_sketchfab/bldg_old_house_wooden_Image_3.jpg"
-dest_files=["res://.godot/imported/bldg_old_house_wooden_Image_3.jpg-52959953cc1d9db9a6822029936de1f4.ctex"]
+dest_files=["res://.godot/imported/bldg_old_house_wooden_Image_3.jpg-52959953cc1d9db9a6822029936de1f4.s3tc.ctex", "res://.godot/imported/bldg_old_house_wooden_Image_3.jpg-52959953cc1d9db9a6822029936de1f4.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

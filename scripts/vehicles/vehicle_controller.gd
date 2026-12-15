@@ -185,6 +185,10 @@ var is_on_track: bool = false
 var surface_friction_factor: float = 1.0
 var _last_biome_query_pos: Vector2 = Vector2(999999, 999999)
 var _cached_offroad_weights: Dictionary = {}
+var _last_track_query_pos: Vector3 = Vector3(999999, 999999, 999999)
+var _cached_track_s_surf: Dictionary = {}
+var _last_tire_surf_pos: Vector3 = Vector3(999999, 999999, 999999)
+var _cached_tire_is_paved: bool = false
 
 # Standstill smoke state
 var was_standstill: bool = true
@@ -358,6 +362,8 @@ func _get_destruction_manager() -> RefCounted:
 	return null
 
 func _update_tire_ground_displacement(delta: float) -> void:
+	if speed_kmh < 0.5 and not is_wheel_spinning and not is_handbraking:
+		return
 	var dm: RefCounted = _get_destruction_manager()
 	if dm == null:
 		return
@@ -406,8 +412,11 @@ func _update_tire_ground_displacement(delta: float) -> void:
 		var skid_str: float = lerpf(0.14, 0.68, slip_boost)
 		var churn_str: float = clampf(0.18 + slip_boost * 0.48, 0.0, 0.72) * clampf(softness * 1.25, 0.18, 0.85)
 		if biome_mgr_ref and biome_mgr_ref.has_method("get_settlement_surface_at_dir"):
-			var s_surf: Dictionary = biome_mgr_ref.get_settlement_surface_at_dir(cp.normalized())
-			if bool(s_surf.get("paved", false)) or (bool(s_surf.get("in_settlement", false)) and str(s_surf.get("zone", "")) in ["road", "plaza", "sidewalk", "park_path"]):
+			if cp.distance_squared_to(_last_tire_surf_pos) > 2.25:
+				_last_tire_surf_pos = cp
+				var s_surf: Dictionary = biome_mgr_ref.get_settlement_surface_at_dir(cp.normalized())
+				_cached_tire_is_paved = bool(s_surf.get("paved", false)) or (bool(s_surf.get("in_settlement", false)) and str(s_surf.get("zone", "")) in ["road", "plaza", "sidewalk", "park_path"])
+			if _cached_tire_is_paved:
 				depth_m = 0.0
 				berm_m = 0.0
 				churn_str *= 0.25
@@ -961,50 +970,57 @@ func _update_track_surface(delta: float) -> void:
 		return
 
 	var cur_pos: Vector3 = global_position if is_inside_tree() else position
-	var cur_dir: Vector3 = cur_pos.normalized() if cur_pos.length_squared() > 1.0 else Vector3.UP
-	
-	var weights: Dictionary
-	if biome_mgr_ref.has_method("get_biome_weights_3d"):
-		weights = biome_mgr_ref.get_biome_weights_3d(cur_dir)
-	elif biome_mgr_ref.has_method("get_biome_weights"):
-		weights = biome_mgr_ref.get_biome_weights(cur_pos.x, cur_pos.z)
-	else:
-		weights = {"jungle": 0.0, "mountain": 0.0, "glacier": 0.0, "foothills": 1.0}
+	var old_surf_name: String = current_surface_name
+	var on_road_surface: bool = false
+	var route_label: String = ""
 
+	if cur_pos.distance_squared_to(_last_track_query_pos) > 4.0:
+		_last_track_query_pos = cur_pos
+		var cur_dir: Vector3 = cur_pos.normalized() if cur_pos.length_squared() > 1.0 else Vector3.UP
+		if biome_mgr_ref.has_method("get_settlement_surface_at_dir"):
+			_cached_track_s_surf = biome_mgr_ref.get_settlement_surface_at_dir(cur_dir)
+		else:
+			_cached_track_s_surf = {}
+		if not bool(_cached_track_s_surf.get("paved", false)):
+			if biome_mgr_ref.has_method("get_biome_weights_3d"):
+				_cached_offroad_weights = biome_mgr_ref.get_biome_weights_3d(cur_dir)
+			elif biome_mgr_ref.has_method("get_biome_weights"):
+				_cached_offroad_weights = biome_mgr_ref.get_biome_weights(cur_pos.x, cur_pos.z)
+			else:
+				_cached_offroad_weights = {"jungle": 0.0, "mountain": 0.0, "glacier": 0.0, "foothills": 1.0}
+
+	if bool(_cached_track_s_surf.get("paved", false)):
+		var s_zone: String = str(_cached_track_s_surf.get("zone", "road"))
+		var in_settle: bool = bool(_cached_track_s_surf.get("in_settlement", false))
+		var r_cls: int = int(_cached_track_s_surf.get("road_class", -1))
+		on_road_surface = (s_zone == "road")
+		route_label = str(_cached_track_s_surf.get("route_name", ""))
+		surface_friction_factor = 1.06 if s_zone == "road" else 1.02
+		current_track_surface = 2
+		if not in_settle:
+			current_surface_name = route_label if route_label != "" else "Inter-Biome Highway"
+		elif s_zone == "road":
+			current_surface_name = "City Boulevard" if r_cls == 1 else "Paved Street"
+		elif s_zone == "plaza":
+			current_surface_name = "Civic Plaza"
+		elif s_zone == "sidewalk":
+			current_surface_name = "Paved Sidewalk"
+		else:
+			current_surface_name = "Park Path"
+		if not is_in_air and speed_kmh > 8.0:
+			mud_accumulation = maxf(0.0, mud_accumulation - 0.025 * delta)
+			snow_accumulation = maxf(0.0, snow_accumulation - 0.015 * delta)
+		if current_surface_name != old_surf_name:
+			track_status_changed.emit(on_road_surface, route_label, current_surface_name, current_track_surface)
+		return
+
+	var weights: Dictionary = _cached_offroad_weights
+	if weights.is_empty():
+		weights = {"jungle": 0.0, "mountain": 0.0, "glacier": 0.0, "foothills": 1.0}
 	var w_glacier: float = weights.get("glacier", 0.0)
 	var w_jungle: float = weights.get("jungle", 0.0)
 	var w_foothills: float = weights.get("foothills", 0.0)
 	var w_mountain: float = weights.get("mountain", 0.0)
-
-	var old_surf_name: String = current_surface_name
-	var on_road_surface: bool = false
-	var route_label: String = ""
-	if biome_mgr_ref.has_method("get_settlement_surface_at_dir"):
-		var s_surf: Dictionary = biome_mgr_ref.get_settlement_surface_at_dir(cur_dir)
-		if bool(s_surf.get("paved", false)):
-			var s_zone: String = str(s_surf.get("zone", "road"))
-			var in_settle: bool = bool(s_surf.get("in_settlement", false))
-			var r_cls: int = int(s_surf.get("road_class", -1))
-			on_road_surface = (s_zone == "road")
-			route_label = str(s_surf.get("route_name", ""))
-			surface_friction_factor = 1.06 if s_zone == "road" else 1.02
-			current_track_surface = 2
-			if not in_settle:
-				current_surface_name = route_label if route_label != "" else "Inter-Biome Highway"
-			elif s_zone == "road":
-				current_surface_name = "City Boulevard" if r_cls == 1 else "Paved Street"
-			elif s_zone == "plaza":
-				current_surface_name = "Civic Plaza"
-			elif s_zone == "sidewalk":
-				current_surface_name = "Paved Sidewalk"
-			else:
-				current_surface_name = "Park Path"
-			if not is_in_air and speed_kmh > 8.0:
-				mud_accumulation = maxf(0.0, mud_accumulation - 0.025 * delta)
-				snow_accumulation = maxf(0.0, snow_accumulation - 0.015 * delta)
-			if current_surface_name != old_surf_name:
-				track_status_changed.emit(on_road_surface, route_label, current_surface_name, current_track_surface)
-			return
 
 	if w_glacier > 0.30:
 		surface_friction_factor = lerpf(0.85, 0.52, w_glacier)

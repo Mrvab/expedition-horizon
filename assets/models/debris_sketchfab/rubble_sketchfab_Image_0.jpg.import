@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://q42mullde6hn"
-path="res://.godot/imported/rubble_sketchfab_Image_0.jpg-2d4aec2a60ddf23745b951db0875f12f.ctex"
+path.s3tc="res://.godot/imported/rubble_sketchfab_Image_0.jpg-2d4aec2a60ddf23745b951db0875f12f.s3tc.ctex"
+path.etc2="res://.godot/imported/rubble_sketchfab_Image_0.jpg-2d4aec2a60ddf23745b951db0875f12f.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "27b22ccd36b1b56374f304e806a5402f"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/debris_sketchfab/rubble_sketchfab_Image_0.jpg"
-dest_files=["res://.godot/imported/rubble_sketchfab_Image_0.jpg-2d4aec2a60ddf23745b951db0875f12f.ctex"]
+dest_files=["res://.godot/imported/rubble_sketchfab_Image_0.jpg-2d4aec2a60ddf23745b951db0875f12f.s3tc.ctex", "res://.godot/imported/rubble_sketchfab_Image_0.jpg-2d4aec2a60ddf23745b951db0875f12f.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

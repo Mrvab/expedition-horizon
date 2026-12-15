@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://badqo84280htc"
-path="res://.godot/imported/living_workbench_Image_2.jpg-be16a6f25784227110d22223d2a45218.ctex"
+path.s3tc="res://.godot/imported/living_workbench_Image_2.jpg-be16a6f25784227110d22223d2a45218.s3tc.ctex"
+path.etc2="res://.godot/imported/living_workbench_Image_2.jpg-be16a6f25784227110d22223d2a45218.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "59f5492a85c423fdd39603396117a899"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/base_building/living_workbench_Image_2.jpg"
-dest_files=["res://.godot/imported/living_workbench_Image_2.jpg-be16a6f25784227110d22223d2a45218.ctex"]
+dest_files=["res://.godot/imported/living_workbench_Image_2.jpg-be16a6f25784227110d22223d2a45218.s3tc.ctex", "res://.godot/imported/living_workbench_Image_2.jpg-be16a6f25784227110d22223d2a45218.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

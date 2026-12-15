@@ -24,6 +24,7 @@ var audio_manager: Node = null
 var hud: Node = null
 var vehicle_camera: Node = null
 var world_streamer_ref: Node = null
+var npc_manager: Node = null
 var is_on_foot: bool = true
 
 var zombies: Array[ZombieCharacterClass] = []
@@ -62,6 +63,13 @@ func set_context(
 			z.target_node = pc
 			z.vehicle_target = veh
 			z.audio_mgr_ref = am
+			z.npc_mgr_ref = npc_manager
+
+func set_npc_manager(nm: Node) -> void:
+	npc_manager = nm
+	for z in zombies:
+		if is_instance_valid(z):
+			z.npc_mgr_ref = nm
 
 func set_active_vehicle(veh: Node3D) -> void:
 	active_vehicle = veh
@@ -349,6 +357,8 @@ func _try_spawn_around_focus(focus_pos: Vector3, variant: ZombieCharacterClass.Z
 		if norm.dot(cand_dir) < 0.88:
 			continue
 		var world_pos: Vector3 = cand_dir * (planet_r + h) + cand_dir * 0.05
+		if _is_excluded_spawn_zone(cand_dir):
+			continue
 		if player_character and is_instance_valid(player_character) and world_pos.distance_to(player_character.global_position) < 28.0:
 			continue
 		if active_vehicle and is_instance_valid(active_vehicle) and world_pos.distance_to(active_vehicle.global_position) < 24.0:
@@ -386,6 +396,7 @@ func spawn_zombie_at(
 	z.target_node = player_character
 	z.vehicle_target = active_vehicle
 	z.audio_mgr_ref = audio_manager
+	z.npc_mgr_ref = npc_manager
 	z.is_night_alert = _is_night_time()
 
 	z.died.connect(_on_zombie_died)
@@ -399,13 +410,39 @@ func _on_zombie_died(z: Node3D) -> void:
 	if hud and hud.has_method("update_zombie_stats"):
 		hud.update_zombie_stats(total_defeated)
 
+func _is_excluded_spawn_zone(cand_dir: Vector3) -> bool:
+	for poi in BiomeManagerClass.PLANET_LANDMARKS:
+		var p_dir: Vector3 = (poi["dir"] as Vector3).normalized()
+		if cand_dir.angle_to(p_dir) < float(poi["radius_rad"]) + 0.004:
+			return true
+	if biome_manager and biome_manager.get("road_network") != null:
+		var rq: Dictionary = biome_manager.road_network.query_road_at_dir(cand_dir, 2.2)
+		if bool(rq.get("on_road", false)):
+			return true
+	if biome_manager and biome_manager.has_method("get_looter_camps"):
+		for cp in biome_manager.get_looter_camps():
+			var cp_dir: Vector3 = cp["dir"]
+			var cp_rad: float = (float(cp.get("radius_m", 16.5)) + 7.5) / BiomeManagerClass.PLANET_RADIUS
+			if cand_dir.angle_to(cp_dir) < cp_rad:
+				return true
+	return false
+
 func reground_all_zombies() -> void:
 	if not biome_manager or not biome_manager.has_method("get_planet_surface_pos"):
 		return
+	var rn = biome_manager.get("road_network")
+	var planet_r: float = biome_manager.PLANET_RADIUS if "PLANET_RADIUS" in biome_manager else BiomeManagerClass.PLANET_RADIUS
+	var water_lvl: float = biome_manager.WATER_LEVEL if "WATER_LEVEL" in biome_manager else BiomeManagerClass.WATER_LEVEL
 	for z in zombies:
 		if not is_instance_valid(z):
 			continue
 		var d: Vector3 = z.global_position.normalized() if z.global_position.length_squared() > 1.0 else Vector3.UP
+		if rn != null:
+			var rq: Dictionary = rn.query_road_at_dir(d, 2.0)
+			if bool(rq.get("on_road", false)) and bool(rq.get("is_bridge", false)):
+				z.global_position = d * (planet_r + water_lvl + 1.65)
+				z.velocity = Vector3.ZERO
+				continue
 		var surf: Vector3 = biome_manager.get_planet_surface_pos(d)
 		z.global_position = surf + d * 0.06
 		z.velocity = Vector3.ZERO

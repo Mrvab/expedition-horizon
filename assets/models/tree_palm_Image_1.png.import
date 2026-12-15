@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://ceiqovav6b7ox"
-path="res://.godot/imported/tree_palm_Image_1.png-124b0d79e55c7b64cbe11c0cad9aab6b.ctex"
+path.s3tc="res://.godot/imported/tree_palm_Image_1.png-124b0d79e55c7b64cbe11c0cad9aab6b.s3tc.ctex"
+path.etc2="res://.godot/imported/tree_palm_Image_1.png-124b0d79e55c7b64cbe11c0cad9aab6b.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "84ae4a7e0c8fa2f5b3913d671f7706c7"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/tree_palm_Image_1.png"
-dest_files=["res://.godot/imported/tree_palm_Image_1.png-124b0d79e55c7b64cbe11c0cad9aab6b.ctex"]
+dest_files=["res://.godot/imported/tree_palm_Image_1.png-124b0d79e55c7b64cbe11c0cad9aab6b.s3tc.ctex", "res://.godot/imported/tree_palm_Image_1.png-124b0d79e55c7b64cbe11c0cad9aab6b.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://crqr8nn6q4nks"
-path="res://.godot/imported/flora_tundra_frostgrass_Image_2.png-2d630907e4c9ddfd1a21a85fe7053843.ctex"
+path.s3tc="res://.godot/imported/flora_tundra_frostgrass_Image_2.png-2d630907e4c9ddfd1a21a85fe7053843.s3tc.ctex"
+path.etc2="res://.godot/imported/flora_tundra_frostgrass_Image_2.png-2d630907e4c9ddfd1a21a85fe7053843.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "740a2143dcd0315a632cf97cc5aa8236"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/flora_tundra_frostgrass_Image_2.png"
-dest_files=["res://.godot/imported/flora_tundra_frostgrass_Image_2.png-2d630907e4c9ddfd1a21a85fe7053843.ctex"]
+dest_files=["res://.godot/imported/flora_tundra_frostgrass_Image_2.png-2d630907e4c9ddfd1a21a85fe7053843.s3tc.ctex", "res://.godot/imported/flora_tundra_frostgrass_Image_2.png-2d630907e4c9ddfd1a21a85fe7053843.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

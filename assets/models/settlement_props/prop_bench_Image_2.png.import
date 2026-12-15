@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://d0ijl44kik25o"
-path="res://.godot/imported/prop_bench_Image_2.png-32301682adb4ca483b721d17dc72e142.ctex"
+path.s3tc="res://.godot/imported/prop_bench_Image_2.png-32301682adb4ca483b721d17dc72e142.s3tc.ctex"
+path.etc2="res://.godot/imported/prop_bench_Image_2.png-32301682adb4ca483b721d17dc72e142.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "438cbaaa465c6b32dd5d0eb4cb173b30"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/settlement_props/prop_bench_Image_2.png"
-dest_files=["res://.godot/imported/prop_bench_Image_2.png-32301682adb4ca483b721d17dc72e142.ctex"]
+dest_files=["res://.godot/imported/prop_bench_Image_2.png-32301682adb4ca483b721d17dc72e142.s3tc.ctex", "res://.godot/imported/prop_bench_Image_2.png-32301682adb4ca483b721d17dc72e142.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

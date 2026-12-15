@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c7hyrl2d1ye5p"
-path="res://.godot/imported/mechanic_character_Mechanic.jpg-2e202dfa71c8ac8b49dc5f5e42691e50.ctex"
+path.s3tc="res://.godot/imported/mechanic_character_Mechanic.jpg-2e202dfa71c8ac8b49dc5f5e42691e50.s3tc.ctex"
+path.etc2="res://.godot/imported/mechanic_character_Mechanic.jpg-2e202dfa71c8ac8b49dc5f5e42691e50.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "584fb67c28df6667b005c9c19c35cb80"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/player/mechanic_character_Mechanic.jpg"
-dest_files=["res://.godot/imported/mechanic_character_Mechanic.jpg-2e202dfa71c8ac8b49dc5f5e42691e50.ctex"]
+dest_files=["res://.godot/imported/mechanic_character_Mechanic.jpg-2e202dfa71c8ac8b49dc5f5e42691e50.s3tc.ctex", "res://.godot/imported/mechanic_character_Mechanic.jpg-2e202dfa71c8ac8b49dc5f5e42691e50.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://blykat62318bk"
-path="res://.godot/imported/flora_cactus_cluster_Image_17.png-cbd535f8d9794eb361c932166200e357.ctex"
+path.s3tc="res://.godot/imported/flora_cactus_cluster_Image_17.png-cbd535f8d9794eb361c932166200e357.s3tc.ctex"
+path.etc2="res://.godot/imported/flora_cactus_cluster_Image_17.png-cbd535f8d9794eb361c932166200e357.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "7fbd253558f45f05125c8f6bcbf223e7"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/flora_cactus_cluster_Image_17.png"
-dest_files=["res://.godot/imported/flora_cactus_cluster_Image_17.png-cbd535f8d9794eb361c932166200e357.ctex"]
+dest_files=["res://.godot/imported/flora_cactus_cluster_Image_17.png-cbd535f8d9794eb361c932166200e357.s3tc.ctex", "res://.godot/imported/flora_cactus_cluster_Image_17.png-cbd535f8d9794eb361c932166200e357.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

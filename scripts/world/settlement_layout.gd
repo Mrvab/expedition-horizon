@@ -335,6 +335,9 @@ static func build_layout_geometry(c_spec: Dictionary) -> Dictionary:
 		"spoke_count": 4 if biome_key == "glacier" else 5,
 	}
 
+static func release_cached_resources() -> void:
+	_default_geom_cache.clear()
+
 static func _get_layout_geom(variant_or_spec) -> Dictionary:
 	if variant_or_spec is Dictionary:
 		var spec: Dictionary = variant_or_spec
@@ -962,15 +965,81 @@ static func build_cluster_lot_plan(c_spec: Dictionary, world_seed: int) -> Array
 
 	return placed
 
+static func _prop_half_ext_2d(ptype: String) -> float:
+	match ptype:
+		"container":
+			return 3.05
+		"arch":
+			return 2.60
+		"guardrail":
+			return 2.00
+		"stall":
+			return 1.85
+		"fountain":
+			return 1.80
+		"barrier":
+			return 1.50
+		"crystal":
+			return 1.15
+		"bench", "dumpster":
+			return 1.05
+		"crates":
+			return 0.95
+		"barrels":
+			return 0.85
+		"campfire", "bus_shelter":
+			return 0.80
+		"lamp", "lamp_modern", "beacon_pylon":
+			return 0.55
+		_:
+			return 0.50
+
+static func _is_prop_spot_clear(geom: Dictionary, planned_lots: Array[Dictionary], valid: Array[Dictionary], pt: Vector2, ptype: String) -> bool:
+	var p_ext: float = _prop_half_ext_2d(ptype)
+	var b_margin: float = maxf(1.25, p_ext + 0.55)
+	for lot in planned_lots:
+		var lpos: Vector2 = lot["pos"]
+		var raw_ext: Vector2 = lot.get("raw_ext", lot["ext"])
+		var rot_y: float = float(lot["rot_y"])
+		var d: Vector2 = pt - lpos
+		var ax := Vector2(cos(rot_y), -sin(rot_y))
+		var az := Vector2(sin(rot_y), cos(rot_y))
+		if absf(d.dot(ax)) < raw_ext.x + b_margin and absf(d.dot(az)) < raw_ext.y + b_margin:
+			return false
+	var zi: Dictionary = _query_zone_with_geom(geom, pt)
+	if str(zi["zone"]) == "road" or float(zi["road_sd"]) < p_ext + 0.40:
+		return false
+	if str(zi["zone"]) == "sidewalk" or float(zi["sidewalk_sd"]) < 0.25:
+		return false
+	for prev in valid:
+		var prev_ext: float = _prop_half_ext_2d(str(prev["type"]))
+		if pt.distance_to(Vector2(float(prev["x"]), float(prev["z"]))) < (p_ext + prev_ext + 0.20):
+			return false
+	return true
+
+static func _try_append_clear_prop(valid: Array[Dictionary], geom: Dictionary, planned_lots: Array[Dictionary], ptype: String, base_pt: Vector2, yaw: float) -> bool:
+	var offsets: Array[Vector2] = [
+		Vector2.ZERO,
+		Vector2(3.2, 0.0), Vector2(-3.2, 0.0), Vector2(0.0, 3.2), Vector2(0.0, -3.2),
+		Vector2(5.2, 4.2), Vector2(-5.2, 4.2), Vector2(5.2, -4.2), Vector2(-5.2, -4.2),
+		Vector2(8.0, 0.0), Vector2(-8.0, 0.0), Vector2(0.0, 8.0), Vector2(0.0, -8.0),
+	]
+	for off in offsets:
+		var cand: Vector2 = base_pt + off
+		if _is_prop_spot_clear(geom, planned_lots, valid, cand, ptype):
+			valid.append({"type": ptype, "x": cand.x, "z": cand.y, "yaw": yaw})
+			return true
+	return false
+
 ## Generates rich biome-specific urban, park, and streetscape prop slots
-## strictly outside roads, crosswalks, and building footprints.
+## strictly outside roads, sidewalks, crosswalks, and building footprints.
 static func build_prop_slots(c_spec: Dictionary, planned_lots: Array[Dictionary], rng: RandomNumberGenerator) -> Array[Dictionary]:
 	var kind: String = str(c_spec.get("kind", "village"))
 	var biome_key: String = str(c_spec.get("biome_key", "foothills"))
 	var variant: int = int(c_spec.get("variant", VariantKind.VILLAGE_ORGANIC_CLUSTER))
 	var is_city: bool = (kind == "city")
 	var geom: Dictionary = _get_layout_geom(c_spec)
-	var slots: Array[Dictionary] = []
+	var valid: Array[Dictionary] = []
 
 	var centerpiece_type: String = "campfire"
 	match biome_key:
@@ -982,16 +1051,16 @@ static func build_prop_slots(c_spec: Dictionary, planned_lots: Array[Dictionary]
 	# 1. Park centerpieces, benches & perimeter park lanterns
 	for pk in geom["parks"]:
 		var hc: Vector2 = pk["hub_c"]
-		slots.append({"type": centerpiece_type, "x": hc.x, "z": hc.y, "yaw": 0.35})
-		slots.append({"type": "bench", "x": hc.x - 4.0, "z": hc.y, "yaw": PI * 0.5})
-		slots.append({"type": "bench", "x": hc.x + 4.0, "z": hc.y, "yaw": -PI * 0.5})
-		slots.append({"type": "bench", "x": hc.x, "z": hc.y + 4.0, "yaw": PI})
-		slots.append({"type": "lamp", "x": hc.x - 4.8, "z": hc.y - 4.8, "yaw": 0.0})
-		slots.append({"type": "lamp", "x": hc.x + 4.8, "z": hc.y + 4.8, "yaw": PI})
+		_try_append_clear_prop(valid, geom, planned_lots, centerpiece_type, hc, 0.35)
+		_try_append_clear_prop(valid, geom, planned_lots, "bench", hc + Vector2(-4.2, 0.0), PI * 0.5)
+		_try_append_clear_prop(valid, geom, planned_lots, "bench", hc + Vector2(4.2, 0.0), -PI * 0.5)
+		_try_append_clear_prop(valid, geom, planned_lots, "bench", hc + Vector2(0.0, 4.2), PI)
+		_try_append_clear_prop(valid, geom, planned_lots, "lamp", hc + Vector2(-5.2, -5.2), 0.0)
+		_try_append_clear_prop(valid, geom, planned_lots, "lamp", hc + Vector2(5.2, 5.2), PI)
 		if is_city:
-			slots.append({"type": "bin", "x": hc.x + 4.2, "z": hc.y - 4.0, "yaw": 0.0})
+			_try_append_clear_prop(valid, geom, planned_lots, "bin", hc + Vector2(4.6, -4.4), 0.0)
 
-	# 2. Street lamps every ~20m + hydrants + bins + transit kiosks along all street segments
+	# 2. Street lamps on outer curb verge (never blocking sidewalk/road) + hydrants + bins + transit shelters
 	var lamp_idx: int = 0
 	for seg_v in geom["segments"]:
 		var seg_d: Dictionary = seg_v
@@ -1003,27 +1072,37 @@ static func build_prop_slots(c_spec: Dictionary, planned_lots: Array[Dictionary]
 		var perp := Vector2(-sdir.y, sdir.x)
 		var slen: float = float(seg_d["len"])
 		var hw: float = float(seg_d["hw"])
+		var sw_w: float = float(seg_d.get("sw_w", 1.35))
+		var verge_d: float = hw + sw_w + 0.85
 		var is_arterial: bool = (is_city and cls >= 0.85)
 		var step_m: float = 20.0 if is_city else 21.0
 		var s_pos: float = 14.0 if is_city else 9.0
 		var max_s: float = slen - 8.0
 		while s_pos <= max_s:
 			var side_sign: float = 1.0 if (lamp_idx % 2 == 0) else -1.0
-			var lpt: Vector2 = a + sdir * s_pos + perp * (side_sign * (hw + 0.95))
-			var zi_l: Dictionary = _query_zone_with_geom(geom, lpt)
-			if float(zi_l["road_sd"]) >= 0.55:
-				var in_dir := -perp * side_sign
-				var l_yaw: float = atan2(in_dir.x, in_dir.y)
-				var l_type: String = "lamp_modern" if (is_arterial and lamp_idx % 3 != 2) else "lamp"
-				slots.append({"type": l_type, "x": lpt.x, "z": lpt.y, "yaw": l_yaw})
-				if is_city and (lamp_idx % 4 == 0):
-					var fpt: Vector2 = lpt + sdir * 2.4
-					if float(_query_zone_with_geom(geom, fpt)["road_sd"]) >= 0.55:
-						slots.append({"type": "hydrant" if (lamp_idx % 8 == 0) else "bin", "x": fpt.x, "z": fpt.y, "yaw": l_yaw})
-				elif is_city and is_arterial and (lamp_idx % 6 == 3):
-					var kpt: Vector2 = a + sdir * (s_pos + 3.0) + perp * (side_sign * (hw + 1.35))
-					if float(_query_zone_with_geom(geom, kpt)["road_sd"]) >= 0.80:
-						slots.append({"type": "bus_shelter", "x": kpt.x, "z": kpt.y, "yaw": l_yaw})
+			var in_dir := -perp * side_sign
+			var l_yaw: float = atan2(in_dir.x, in_dir.y)
+			var l_type: String = "lamp_modern" if (is_arterial and lamp_idx % 3 != 2) else "lamp"
+			var placed_lamp: bool = false
+			for ds_shift in [0.0, 2.2, -2.2]:
+				var lpt: Vector2 = a + sdir * (s_pos + ds_shift) + perp * (side_sign * verge_d)
+				if _is_prop_spot_clear(geom, planned_lots, valid, lpt, l_type):
+					valid.append({"type": l_type, "x": lpt.x, "z": lpt.y, "yaw": l_yaw})
+					placed_lamp = true
+					if is_city and (lamp_idx % 4 == 0):
+						var fpt: Vector2 = lpt + sdir * 2.4
+						var f_type: String = "hydrant" if (lamp_idx % 8 == 0) else "bin"
+						if _is_prop_spot_clear(geom, planned_lots, valid, fpt, f_type):
+							valid.append({"type": f_type, "x": fpt.x, "z": fpt.y, "yaw": l_yaw})
+					elif is_city and is_arterial and (lamp_idx % 6 == 3):
+						var kpt: Vector2 = a + sdir * (s_pos + 3.2) + perp * (side_sign * (verge_d + 0.35))
+						if _is_prop_spot_clear(geom, planned_lots, valid, kpt, "bus_shelter"):
+							valid.append({"type": "bus_shelter", "x": kpt.x, "z": kpt.y, "yaw": l_yaw})
+					break
+			if not placed_lamp and is_city and is_arterial and (lamp_idx % 6 == 3):
+				var kpt_b: Vector2 = a + sdir * (s_pos + 3.2) + perp * (side_sign * (verge_d + 0.35))
+				if _is_prop_spot_clear(geom, planned_lots, valid, kpt_b, "bus_shelter"):
+					valid.append({"type": "bus_shelter", "x": kpt_b.x, "z": kpt_b.y, "yaw": l_yaw})
 			lamp_idx += 1
 			s_pos += step_m
 
@@ -1032,90 +1111,68 @@ static func build_prop_slots(c_spec: Dictionary, planned_lots: Array[Dictionary]
 		for rg_v in geom["rings"]:
 			var rg: Dictionary = rg_v
 			var rc: Vector2 = rg["c"]
-			var rr: float = float(rg["r"]) + float(rg["hw"]) + 1.0
+			var rr: float = float(rg["r"]) + float(rg["hw"]) + float(rg.get("sw_w", 1.4)) + 0.85
 			var ring_n: int = clampi(int(round((TAU * rr) / 22.0)), 6, 20)
 			for ri in range(ring_n):
 				var ang: float = (float(ri) / float(ring_n)) * TAU + 0.14
 				var rdir := Vector2(cos(ang), sin(ang))
 				var pt: Vector2 = rc + rdir * rr
-				if float(_query_zone_with_geom(geom, pt)["road_sd"]) >= 0.55:
+				var r_type: String = "lamp_modern" if ri % 2 == 0 else "lamp"
+				if _is_prop_spot_clear(geom, planned_lots, valid, pt, r_type):
 					var l_yaw: float = atan2(-rdir.x, -rdir.y)
-					slots.append({"type": "lamp_modern" if ri % 2 == 0 else "lamp", "x": pt.x, "z": pt.y, "yaw": l_yaw})
+					valid.append({"type": r_type, "x": pt.x, "z": pt.y, "yaw": l_yaw})
 
 		if not (geom["plazas"] as Array).is_empty():
 			var c_plaza: Dictionary = geom["plazas"][0]
 			var pc: Vector2 = c_plaza["c"]
 			var plaza_center_prop: String = "fountain" if biome_key != "glacier" else "beacon_pylon"
-			slots.append({"type": plaza_center_prop, "x": pc.x, "z": pc.y, "yaw": 0.0})
-			var bol_r: float = float(c_plaza.get("r", 11.0)) - 1.2
+			if _is_prop_spot_clear(geom, planned_lots, valid, pc, plaza_center_prop):
+				valid.append({"type": plaza_center_prop, "x": pc.x, "z": pc.y, "yaw": 0.0})
+			var bol_r: float = clampf(float(c_plaza.get("r", 11.0)) - 2.4, 7.2, 12.0)
+			if variant == VariantKind.CITY_BOULEVARD_DISTRICTS:
+				bol_r = 7.6
 			for bi in range(8):
 				var ba: float = (float(bi) / 8.0) * TAU + PI * 0.125
 				var bp: Vector2 = pc + Vector2(cos(ba), sin(ba)) * bol_r
-				slots.append({"type": "bollard", "x": bp.x, "z": bp.y, "yaw": ba})
-			slots.append({"type": "bench", "x": pc.x - 5.2, "z": pc.y, "yaw": PI * 0.5})
-			slots.append({"type": "bench", "x": pc.x + 5.2, "z": pc.y, "yaw": -PI * 0.5})
+				if _is_prop_spot_clear(geom, planned_lots, valid, bp, "bollard"):
+					valid.append({"type": "bollard", "x": bp.x, "z": bp.y, "yaw": ba})
+			_try_append_clear_prop(valid, geom, planned_lots, "bench", pc + Vector2(-4.4, 0.0), PI * 0.5)
+			_try_append_clear_prop(valid, geom, planned_lots, "bench", pc + Vector2(4.4, 0.0), -PI * 0.5)
 
-		# Market stalls & commercial street furniture
+		# Market stalls & commercial street furniture (validated off roads/sidewalks/lots)
 		if variant == VariantKind.CITY_GRID_RING:
-			slots.append({"type": "stall", "x": -10.5, "z": -10.5, "yaw": PI * 0.25})
-			slots.append({"type": "stall", "x": 10.5, "z": 10.5, "yaw": -PI * 0.75})
-			slots.append({"type": "container", "x": 54.0, "z": 18.5, "yaw": 0.0})
-			slots.append({"type": "container", "x": 70.0, "z": 48.0, "yaw": PI * 0.5})
-			slots.append({"type": "dumpster", "x": 49.0, "z": 28.5, "yaw": 0.0})
-			slots.append({"type": "crates", "x": 50.0, "z": 18.0, "yaw": 0.4})
-			slots.append({"type": "barrier", "x": 49.0, "z": 7.5, "yaw": 0.0})
+			_try_append_clear_prop(valid, geom, planned_lots, "stall", Vector2(-10.5, -10.5), PI * 0.25)
+			_try_append_clear_prop(valid, geom, planned_lots, "stall", Vector2(10.5, 10.5), -PI * 0.75)
+			_try_append_clear_prop(valid, geom, planned_lots, "container", Vector2(56.0, 14.5), 0.0)
+			_try_append_clear_prop(valid, geom, planned_lots, "container", Vector2(68.0, 56.0), PI * 0.5)
+			_try_append_clear_prop(valid, geom, planned_lots, "dumpster", Vector2(51.5, 31.5), 0.0)
+			_try_append_clear_prop(valid, geom, planned_lots, "crates", Vector2(52.5, 19.0), 0.4)
+			_try_append_clear_prop(valid, geom, planned_lots, "barrier", Vector2(52.0, 10.5), 0.0)
 		elif variant == VariantKind.CITY_BOULEVARD_DISTRICTS:
-			slots.append({"type": "stall", "x": -12.0, "z": -40.0, "yaw": 0.0})
-			slots.append({"type": "stall", "x": 12.0, "z": -40.0, "yaw": 0.0})
-			slots.append({"type": "container", "x": 56.0, "z": 20.0, "yaw": 0.0})
-			slots.append({"type": "container", "x": 74.0, "z": 52.0, "yaw": PI * 0.5})
-			slots.append({"type": "dumpster", "x": 54.0, "z": 31.0, "yaw": 0.0})
-			slots.append({"type": "barrier", "x": 52.0, "z": 8.0, "yaw": 0.0})
+			_try_append_clear_prop(valid, geom, planned_lots, "stall", Vector2(-15.0, -34.0), 0.0)
+			_try_append_clear_prop(valid, geom, planned_lots, "stall", Vector2(15.0, -34.0), 0.0)
+			_try_append_clear_prop(valid, geom, planned_lots, "container", Vector2(58.0, 15.0), 0.0)
+			_try_append_clear_prop(valid, geom, planned_lots, "container", Vector2(70.0, 58.0), PI * 0.5)
+			_try_append_clear_prop(valid, geom, planned_lots, "dumpster", Vector2(56.0, 32.5), 0.0)
+			_try_append_clear_prop(valid, geom, planned_lots, "barrier", Vector2(56.0, 10.5), 0.0)
 		else:
 			# CITY_RADIAL_HUB
-			slots.append({"type": "stall", "x": 10.5, "z": -10.5, "yaw": -PI * 0.75})
-			slots.append({"type": "container", "x": 64.0, "z": 10.5, "yaw": 0.0})
-			slots.append({"type": "dumpster", "x": 56.0, "z": -10.5, "yaw": PI})
-			slots.append({"type": "beacon_pylon", "x": -13.5, "z": 0.0, "yaw": 0.0})
-			slots.append({"type": "barrier", "x": 52.0, "z": 8.0, "yaw": PI * 0.5})
-		slots.append({"type": "barrels", "x": -21.0, "z": -8.2, "yaw": rng.randf_range(0.0, TAU)})
-		slots.append({"type": "barrel_explosive", "x": -18.8, "z": -8.2, "yaw": rng.randf_range(0.0, TAU)})
-		slots.append({"type": "barrel_explosive", "x": 16.5, "z": 10.2, "yaw": rng.randf_range(0.0, TAU)})
+			_try_append_clear_prop(valid, geom, planned_lots, "stall", Vector2(10.5, -10.5), -PI * 0.75)
+			_try_append_clear_prop(valid, geom, planned_lots, "container", Vector2(64.0, 12.5), 0.0)
+			_try_append_clear_prop(valid, geom, planned_lots, "dumpster", Vector2(58.0, -12.5), PI)
+			_try_append_clear_prop(valid, geom, planned_lots, "beacon_pylon", Vector2(-13.5, 0.0), 0.0)
+			_try_append_clear_prop(valid, geom, planned_lots, "barrier", Vector2(55.0, 11.5), PI * 0.5)
+		_try_append_clear_prop(valid, geom, planned_lots, "barrels", Vector2(-22.5, -11.5), rng.randf_range(0.0, TAU))
+		_try_append_clear_prop(valid, geom, planned_lots, "barrel_explosive", Vector2(-19.5, -11.5), rng.randf_range(0.0, TAU))
+		_try_append_clear_prop(valid, geom, planned_lots, "barrel_explosive", Vector2(19.5, 11.5), rng.randf_range(0.0, TAU))
 	else:
 		var sign_x: float = 1.0 if ((absi(str(c_spec.get("id", "v")).hash()) / 7) % 2) == 0 else -1.0
-		slots.append({"type": "stall", "x": 4.8 * sign_x, "z": 5.0, "yaw": -PI * 0.75})
-		slots.append({"type": "crates", "x": -5.0 * sign_x, "z": 5.0, "yaw": rng.randf_range(0.0, TAU)})
-		slots.append({"type": "barrels", "x": 5.2 * sign_x, "z": -4.6, "yaw": rng.randf_range(0.0, TAU)})
-		slots.append({"type": "barrel_explosive", "x": 7.4 * sign_x, "z": -4.6, "yaw": rng.randf_range(0.0, TAU)})
-		slots.append({"type": "bin", "x": -7.5 * sign_x, "z": 4.5, "yaw": 0.0})
-		slots.append({"type": "road_sign", "x": -38.0, "z": 4.8, "yaw": -PI * 0.5})
-		slots.append({"type": "road_sign", "x": 38.0, "z": -4.8, "yaw": PI * 0.5})
+		_try_append_clear_prop(valid, geom, planned_lots, "stall", Vector2(-10.5 * sign_x, 9.5), -PI * 0.75)
+		_try_append_clear_prop(valid, geom, planned_lots, "crates", Vector2(-6.5 * sign_x, 12.5), rng.randf_range(0.0, TAU))
+		_try_append_clear_prop(valid, geom, planned_lots, "barrels", Vector2(10.5 * sign_x, -6.5), rng.randf_range(0.0, TAU))
+		_try_append_clear_prop(valid, geom, planned_lots, "barrel_explosive", Vector2(13.0 * sign_x, -6.5), rng.randf_range(0.0, TAU))
+		_try_append_clear_prop(valid, geom, planned_lots, "bin", Vector2(-10.5 * sign_x, 5.8), 0.0)
+		_try_append_clear_prop(valid, geom, planned_lots, "road_sign", Vector2(-38.0, 8.2), -PI * 0.5)
+		_try_append_clear_prop(valid, geom, planned_lots, "road_sign", Vector2(38.0, -8.2), PI * 0.5)
 
-	# 4. Strict non-overlap filter: keep outside all building OBBs, road lanes & neighboring props
-	var valid: Array[Dictionary] = []
-	for ps in slots:
-		var pt := Vector2(float(ps["x"]), float(ps["z"]))
-		var blocked: bool = false
-		var p_margin: float = 2.8 if str(ps["type"]) == "container" else 1.4
-		for lot in planned_lots:
-			var lpos: Vector2 = lot["pos"]
-			var raw_ext: Vector2 = lot.get("raw_ext", lot["ext"])
-			var rot_y: float = float(lot["rot_y"])
-			var d: Vector2 = pt - lpos
-			var ax := Vector2(cos(rot_y), -sin(rot_y))
-			var az := Vector2(sin(rot_y), cos(rot_y))
-			if absf(d.dot(ax)) < raw_ext.x + p_margin and absf(d.dot(az)) < raw_ext.y + p_margin:
-				blocked = true
-				break
-		if not blocked:
-			var zi: Dictionary = _query_zone_with_geom(geom, pt)
-			if str(zi["zone"]) == "road" or float(zi["road_sd"]) < 0.40:
-				blocked = true
-		if not blocked:
-			for prev in valid:
-				if pt.distance_to(Vector2(float(prev["x"]), float(prev["z"]))) < 1.05:
-					blocked = true
-					break
-		if not blocked:
-			valid.append(ps)
 	return valid

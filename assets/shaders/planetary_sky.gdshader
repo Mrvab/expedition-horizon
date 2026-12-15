@@ -95,12 +95,16 @@ float noise3d(vec3 p) {
 float fbm3(vec3 p) {
 	float v = 0.0;
 	float amp = 0.5;
-	for (int i = 0; i < 4; i++) {
+	for (int i = 0; i < 3; i++) {
 		v += amp * noise3d(p);
 		p = p * 2.03 + vec3(13.7, 7.3, 19.1);
 		amp *= 0.5;
 	}
 	return v;
+}
+
+float fbm3_fast(vec3 p) {
+	return 0.5 * noise3d(p) + 0.25 * noise3d(p * 2.03 + vec3(13.7, 7.3, 19.1));
 }
 
 // Cube-face projection eliminates polar pinching on spherical sky dome
@@ -252,20 +256,22 @@ void sky() {
 
 	float star_vis = night_w * smoothstep(horizon_dip, horizon_dip + 0.16, raw_y) * (1.0 - overcast_factor * 0.95);
 	if (star_vis > 0.005) {
-		// Milky Way galactic band tilted across the sky (seamless 3D noise)
+		// Milky Way galactic band tilted across the sky (skip expensive 3D FBM in radiance cubemap pass)
 		vec3 gal_normal = normalize(vec3(0.45, 0.55, -0.70));
 		float gal_dist = abs(dot(celestial_dir, gal_normal));
 		float gal_band = exp(-gal_dist * gal_dist * 18.0);
-		float mw_noise = fbm3(celestial_dir * 4.5 + vec3(2.1, 0.7, 3.4));
-		float dust_lane = smoothstep(0.32, 0.68, fbm3(celestial_dir * 8.5 + vec3(5.2, 1.9, 9.3)));
-		vec3 mw_col = mix(vec3(0.04, 0.06, 0.13), vec3(0.15, 0.17, 0.28), mw_noise) * (0.45 + 0.55 * dust_lane);
-		sky_col += mw_col * gal_band * star_vis * 0.90;
-
 		if (!AT_CUBEMAP_PASS) {
+			float mw_noise = fbm3(celestial_dir * 4.5 + vec3(2.1, 0.7, 3.4));
+			float dust_lane = smoothstep(0.32, 0.68, fbm3_fast(celestial_dir * 8.5 + vec3(5.2, 1.9, 9.3)));
+			vec3 mw_col = mix(vec3(0.04, 0.06, 0.13), vec3(0.15, 0.17, 0.28), mw_noise) * (0.45 + 0.55 * dust_lane);
+			sky_col += mw_col * gal_band * star_vis * 0.90;
+
 			vec3 stars = star_layer(celestial_dir, 65.0, 0.948, TIME) * 1.35;
 			stars += star_layer(celestial_dir * 0.999, 125.0, 0.964, TIME * 1.15) * 0.95;
 			stars += star_layer(celestial_dir, 36.0, 0.984, TIME * 0.7) * 1.85; // Bright navigation stars
 			sky_col += stars * star_vis;
+		} else {
+			sky_col += vec3(0.08, 0.10, 0.19) * gal_band * star_vis * 0.65;
 		}
 	}
 
@@ -307,16 +313,18 @@ void sky() {
 	float aurora_night = smoothstep(-0.04, -0.24, sun_elevation);
 	float aurora_vis = aurora_intensity * aurora_night * smoothstep(horizon_dip + 0.02, horizon_dip + 0.18, raw_y) * (1.0 - overcast_factor * 0.7);
 	if (aurora_vis > 0.01) {
-		vec3 hor_ray = normalize(ray - up * raw_y + 0.0001 * east);
-		float cx = dot(hor_ray, east);
-		float cz = dot(hor_ray, north);
 		float elev_band = smoothstep(0.05, 0.22, sky_alt) * smoothstep(0.92, 0.26, sky_alt);
-
-		float warp = sin(cx * 3.1 + cz * 2.7 + TIME * 0.16) * 0.42 + cos(cx * 4.3 - cz * 3.9 - TIME * 0.12) * 0.28;
-		float curtain1 = smoothstep(0.24, 0.82, fbm3(vec3(cx * 2.4 + warp, cz * 2.4 - warp * 0.7, sky_alt * 1.6 - TIME * 0.05)));
-		float curtain2 = smoothstep(0.30, 0.84, fbm3(vec3(cx * 3.8 - warp * 0.6 + 4.2, cz * 3.8 + warp, sky_alt * 2.1 + TIME * 0.04)));
-		float streaks = 0.45 + 0.55 * noise3d(vec3(cx * 18.0 + TIME * 0.25, cz * 18.0 - TIME * 0.20, sky_alt * 2.2));
-		float ribbon = (pow(curtain1, 1.9) * 0.85 + pow(curtain2, 2.1) * 0.65) * streaks * elev_band;
+		float ribbon = elev_band * 0.42;
+		if (!AT_CUBEMAP_PASS) {
+			vec3 hor_ray = normalize(ray - up * raw_y + 0.0001 * east);
+			float cx = dot(hor_ray, east);
+			float cz = dot(hor_ray, north);
+			float warp = sin(cx * 3.1 + cz * 2.7 + TIME * 0.16) * 0.42 + cos(cx * 4.3 - cz * 3.9 - TIME * 0.12) * 0.28;
+			float curtain1 = smoothstep(0.24, 0.82, fbm3(vec3(cx * 2.4 + warp, cz * 2.4 - warp * 0.7, sky_alt * 1.6 - TIME * 0.05)));
+			float curtain2 = smoothstep(0.30, 0.84, fbm3_fast(vec3(cx * 3.8 - warp * 0.6 + 4.2, cz * 3.8 + warp, sky_alt * 2.1 + TIME * 0.04)));
+			float streaks = 0.45 + 0.55 * noise3d(vec3(cx * 18.0 + TIME * 0.25, cz * 18.0 - TIME * 0.20, sky_alt * 2.2));
+			ribbon = (pow(curtain1, 1.9) * 0.85 + pow(curtain2, 2.1) * 0.65) * streaks * elev_band;
+		}
 
 		vec3 aur_green = vec3(0.10, 1.05, 0.55);
 		vec3 aur_cyan = vec3(0.10, 0.78, 0.98);
@@ -337,7 +345,7 @@ void sky() {
 		vec3 overcast_col = mix(overcast_night, overcast_day, day_w);
 		overcast_col = mix(overcast_col, overcast_twi, twilight_w * 0.7);
 
-		float deck_n = fbm3(local_ray * 4.2 + vec3(TIME * 0.015, 0.0, TIME * 0.008));
+		float deck_n = AT_CUBEMAP_PASS ? 0.55 : fbm3_fast(local_ray * 4.2 + vec3(TIME * 0.015, 0.0, TIME * 0.008));
 		float belly_shade = mix(0.76, 1.08, smoothstep(0.06, 0.65, sky_alt));
 		overcast_col *= mix(0.68, 1.24, deck_n) * belly_shade;
 		overcast_col += vec3(0.75, 0.85, 1.0) * lightning_flash * (0.4 + 0.6 * deck_n);

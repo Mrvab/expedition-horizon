@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b4wws6o127m2"
-path="res://.godot/imported/bldg_worn_shed_Image_10.png-16b41df7d82e8b22e4f7c0bbdebc8256.ctex"
+path.s3tc="res://.godot/imported/bldg_worn_shed_Image_10.png-16b41df7d82e8b22e4f7c0bbdebc8256.s3tc.ctex"
+path.etc2="res://.godot/imported/bldg_worn_shed_Image_10.png-16b41df7d82e8b22e4f7c0bbdebc8256.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "41a10b086e1fa322a7e75e22c1902960"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/buildings_sketchfab/bldg_worn_shed_Image_10.png"
-dest_files=["res://.godot/imported/bldg_worn_shed_Image_10.png-16b41df7d82e8b22e4f7c0bbdebc8256.ctex"]
+dest_files=["res://.godot/imported/bldg_worn_shed_Image_10.png-16b41df7d82e8b22e4f7c0bbdebc8256.s3tc.ctex", "res://.godot/imported/bldg_worn_shed_Image_10.png-16b41df7d82e8b22e4f7c0bbdebc8256.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

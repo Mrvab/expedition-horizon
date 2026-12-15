@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://pmrvc2xy17pp"
-path="res://.godot/imported/bldg_garden_house_Image_0.jpg-8fccfc477926d64b101b1e82f91c1196.ctex"
+path.s3tc="res://.godot/imported/bldg_garden_house_Image_0.jpg-8fccfc477926d64b101b1e82f91c1196.s3tc.ctex"
+path.etc2="res://.godot/imported/bldg_garden_house_Image_0.jpg-8fccfc477926d64b101b1e82f91c1196.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "f0fb9985e292b467996cabca58453f02"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/buildings_sketchfab/bldg_garden_house_Image_0.jpg"
-dest_files=["res://.godot/imported/bldg_garden_house_Image_0.jpg-8fccfc477926d64b101b1e82f91c1196.ctex"]
+dest_files=["res://.godot/imported/bldg_garden_house_Image_0.jpg-8fccfc477926d64b101b1e82f91c1196.s3tc.ctex", "res://.godot/imported/bldg_garden_house_Image_0.jpg-8fccfc477926d64b101b1e82f91c1196.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

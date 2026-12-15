@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dvyskotolkyyl"
-path="res://.godot/imported/zombie_walker_female-zombie-1_Hair_diffuse.png-74d566702f0e15db2498259ac4eedf32.ctex"
+path.s3tc="res://.godot/imported/zombie_walker_female-zombie-1_Hair_diffuse.png-74d566702f0e15db2498259ac4eedf32.s3tc.ctex"
+path.etc2="res://.godot/imported/zombie_walker_female-zombie-1_Hair_diffuse.png-74d566702f0e15db2498259ac4eedf32.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "84854fe9362aac022e4b2c877a6c3725"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/zombies/zombie_walker_female-zombie-1_Hair_diffuse.png"
-dest_files=["res://.godot/imported/zombie_walker_female-zombie-1_Hair_diffuse.png-74d566702f0e15db2498259ac4eedf32.ctex"]
+dest_files=["res://.godot/imported/zombie_walker_female-zombie-1_Hair_diffuse.png-74d566702f0e15db2498259ac4eedf32.s3tc.ctex", "res://.godot/imported/zombie_walker_female-zombie-1_Hair_diffuse.png-74d566702f0e15db2498259ac4eedf32.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

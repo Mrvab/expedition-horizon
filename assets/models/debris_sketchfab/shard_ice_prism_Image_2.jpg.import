@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://vutk8q41wxg4"
-path="res://.godot/imported/shard_ice_prism_Image_2.jpg-4336d5c98df9a7826a78d1187077a7cd.ctex"
+path.s3tc="res://.godot/imported/shard_ice_prism_Image_2.jpg-4336d5c98df9a7826a78d1187077a7cd.s3tc.ctex"
+path.etc2="res://.godot/imported/shard_ice_prism_Image_2.jpg-4336d5c98df9a7826a78d1187077a7cd.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "8cc4bf46bdaf32de562e29cd5fcd6eaf"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/debris_sketchfab/shard_ice_prism_Image_2.jpg"
-dest_files=["res://.godot/imported/shard_ice_prism_Image_2.jpg-4336d5c98df9a7826a78d1187077a7cd.ctex"]
+dest_files=["res://.godot/imported/shard_ice_prism_Image_2.jpg-4336d5c98df9a7826a78d1187077a7cd.s3tc.ctex", "res://.godot/imported/shard_ice_prism_Image_2.jpg-4336d5c98df9a7826a78d1187077a7cd.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

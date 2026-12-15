@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dajg8j157c85m"
-path="res://.godot/imported/ruin_stone_arch_Image_0.png-bfeb829c20bf383e3a68ed7e80ae2a2c.ctex"
+path.s3tc="res://.godot/imported/ruin_stone_arch_Image_0.png-bfeb829c20bf383e3a68ed7e80ae2a2c.s3tc.ctex"
+path.etc2="res://.godot/imported/ruin_stone_arch_Image_0.png-bfeb829c20bf383e3a68ed7e80ae2a2c.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "1bc83b74bf29e1e2024ac5b724c9ee70"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/ruin_stone_arch_Image_0.png"
-dest_files=["res://.godot/imported/ruin_stone_arch_Image_0.png-bfeb829c20bf383e3a68ed7e80ae2a2c.ctex"]
+dest_files=["res://.godot/imported/ruin_stone_arch_Image_0.png-bfeb829c20bf383e3a68ed7e80ae2a2c.s3tc.ctex", "res://.godot/imported/ruin_stone_arch_Image_0.png-bfeb829c20bf383e3a68ed7e80ae2a2c.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

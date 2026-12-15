@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cpnslhbdwrqbs"
-path="res://.godot/imported/zombie_brute_ZombieHead_BaseMap.png-9688c5a2bcd5299ca1af537d05eec6cd.ctex"
+path.s3tc="res://.godot/imported/zombie_brute_ZombieHead_BaseMap.png-9688c5a2bcd5299ca1af537d05eec6cd.s3tc.ctex"
+path.etc2="res://.godot/imported/zombie_brute_ZombieHead_BaseMap.png-9688c5a2bcd5299ca1af537d05eec6cd.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "8e527b0007a626e7e8c118077314bd98"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/zombies/zombie_brute_ZombieHead_BaseMap.png"
-dest_files=["res://.godot/imported/zombie_brute_ZombieHead_BaseMap.png-9688c5a2bcd5299ca1af537d05eec6cd.ctex"]
+dest_files=["res://.godot/imported/zombie_brute_ZombieHead_BaseMap.png-9688c5a2bcd5299ca1af537d05eec6cd.s3tc.ctex", "res://.godot/imported/zombie_brute_ZombieHead_BaseMap.png-9688c5a2bcd5299ca1af537d05eec6cd.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

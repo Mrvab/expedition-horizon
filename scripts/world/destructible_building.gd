@@ -46,6 +46,12 @@ static var _meshes_loaded: bool = false
 static var _material_cache: Dictionary = {} # key -> ShaderMaterial
 static var _rubble_scene: PackedScene = null
 
+static func release_cached_resources() -> void:
+	_meshes.clear()
+	_meshes_loaded = false
+	_material_cache.clear()
+	_rubble_scene = null
+
 var building_id: String = ""
 var spec_id: String = ""
 var display_name: String = "Modular Structure"
@@ -93,6 +99,9 @@ var camera_ref: Node = null
 signal piece_broken(building: DestructibleBuilding, piece: BuildingPieceClass)
 signal building_collapsed(building: DestructibleBuilding)
 signal shelter_state_changed(building: DestructibleBuilding, status: Dictionary)
+
+func _ready() -> void:
+	set_process(false)
 
 static func preload_assets() -> void:
 	if _meshes_loaded:
@@ -437,9 +446,20 @@ func _assemble_modular_structure(use_pitched_roof: bool) -> void:
 					_add_wall_piece(st, e_key, Vector3(wx + BAY_SIZE * 0.5, base_y, wz), PI * 0.5, mat_wall, wall_hp)
 
 		# 4. Walkable Stair Ramp connecting st -> st + 1 inside intact stairwell bay (0,0)
+		# Point stair ascent toward an existing adjacent upper-story bay (0,1) or (1,0), never into North -Z wall
 		if has_stairs and st < stories - 1 and _bay_h(stair_bx, stair_bz) > st + 1:
 			var scx: float = (float(stair_bx) + 0.5) * BAY_SIZE - half_w
 			var scz: float = (float(stair_bz) + 0.5) * BAY_SIZE - half_d
+			var stair_yaw: float = PI
+			var stair_off := Vector3(0.0, 0.0, 0.16)
+			var stair_he := Vector3(1.06, 1.65, 1.85)
+			if _bay_h(stair_bx, stair_bz + 1) > st + 1:
+				stair_yaw = PI
+				stair_off = Vector3(0.0, 0.0, 0.16)
+			elif _bay_h(stair_bx + 1, stair_bz) > st + 1:
+				stair_yaw = -PI * 0.5
+				stair_off = Vector3(0.16, 0.0, 0.0)
+				stair_he = Vector3(1.85, 1.65, 1.06)
 			var ramp_ang: float = atan2(STORY_H, 3.60)
 			var ramp_len: float = sqrt(3.60 * 3.60 + STORY_H * STORY_H)
 			_add_piece(
@@ -448,7 +468,7 @@ func _assemble_modular_structure(use_pitched_roof: bool) -> void:
 				false,
 				true,
 				"stair_ramp",
-				Transform3D(Basis.IDENTITY, Vector3(scx, base_y, scz)),
+				Transform3D(Basis(Vector3.UP, stair_yaw), Vector3(scx, base_y, scz) + stair_off),
 				mat_wall,
 				floor_hp,
 				[{
@@ -457,7 +477,7 @@ func _assemble_modular_structure(use_pitched_roof: bool) -> void:
 					"rot_x": ramp_ang
 				}],
 				Vector3(0.0, 1.6, 0.0),
-				Vector3(1.06, 1.65, 1.85),
+				stair_he,
 				0.85,
 				1.0
 			)
@@ -691,14 +711,16 @@ func _finalize_multimesh_batches() -> void:
 		mm.mesh = m
 		mm.instance_count = g_items.size()
 
+		var m_key: String = str(g["mesh_key"])
 		var mmi := MultiMeshInstance3D.new()
 		mmi.name = "Batch_%s" % str(g_key)
+		mmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		mmi.multimesh = mm
 		mmi.material_override = g["mat"]
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		mmi.visibility_range_end = 680.0
-		mmi.visibility_range_end_margin = 25.0
-		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		var no_shadow: bool = (m_key == "stair_ramp" or "floor" in m_key or "plinth" in m_key or "roof_prop" in m_key)
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if no_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		mmi.visibility_range_end = 480.0
+		mmi.visibility_range_end_margin = 20.0
 		add_child(mmi)
 
 		var batch_idx: int = _mm_batches.size()
@@ -822,6 +844,7 @@ func apply_piece_damage(piece_idx: int, raw_damage: float, hit_pos: Vector3, sou
 	_set_piece_visual_state(piece.piece_idx, true, piece.get_damage_ratio(), 1.0)
 	if not _flashing_pieces.has(piece):
 		_flashing_pieces.append(piece)
+		set_process(true)
 
 	var piece_world: Vector3 = to_global(piece.center_local)
 	var up_dir: Vector3 = piece_world.normalized() if piece_world.length_squared() > 1.0 else Vector3.UP
@@ -1102,18 +1125,25 @@ func _spawn_rubble_mounds() -> void:
 			_rubble_nodes.append(rm)
 
 func _process(delta: float) -> void:
-	if not _flashing_pieces.is_empty():
-		for i in range(_flashing_pieces.size() - 1, -1, -1):
-			var p: BuildingPieceClass = _flashing_pieces[i]
-			p.hit_flash_timer -= delta
-			if p.hit_flash_timer <= 0.0 or p.broken:
-				if not p.broken:
-					_set_piece_visual_state(p.piece_idx, true, p.get_damage_ratio(), 0.0)
-				_flashing_pieces.remove_at(i)
-			else:
-				_set_piece_visual_state(p.piece_idx, true, p.get_damage_ratio(), clampf(p.hit_flash_timer / 0.14, 0.0, 1.0))
+	if _flashing_pieces.is_empty():
+		set_process(false)
+		return
+	for i in range(_flashing_pieces.size() - 1, -1, -1):
+		var p: BuildingPieceClass = _flashing_pieces[i]
+		p.hit_flash_timer -= delta
+		if p.hit_flash_timer <= 0.0 or p.broken:
+			if not p.broken:
+				_set_piece_visual_state(p.piece_idx, true, p.get_damage_ratio(), 0.0)
+			_flashing_pieces.remove_at(i)
+		else:
+			_set_piece_visual_state(p.piece_idx, true, p.get_damage_ratio(), clampf(p.hit_flash_timer / 0.14, 0.0, 1.0))
+	if _flashing_pieces.is_empty():
+		set_process(false)
 
 func is_point_inside_footprint(world_pos: Vector3, margin: float = 1.5) -> bool:
+	var max_r: float = footprint_radius + margin + float(stories) * STORY_H * 0.5 + 2.0
+	if global_position.distance_squared_to(world_pos) > max_r * max_r:
+		return false
 	var lp: Vector3 = to_local(world_pos)
 	if lp.y < -2.0 or lp.y > float(stories) * STORY_H + 2.0:
 		return false
@@ -1127,6 +1157,9 @@ func is_point_inside_footprint(world_pos: Vector3, margin: float = 1.5) -> bool:
 
 func is_point_inside_interior(world_pos: Vector3, margin: float = 0.15) -> bool:
 	if is_collapsed:
+		return false
+	var max_r: float = footprint_radius + margin + float(stories) * STORY_H * 0.5 + 2.0
+	if global_position.distance_squared_to(world_pos) > max_r * max_r:
 		return false
 	var lp: Vector3 = to_local(world_pos)
 	if absf(lp.x) > maxf(0.5, footprint_half_extents.x - 0.35 + margin) or absf(lp.z) > maxf(0.5, footprint_half_extents.y - 0.35 + margin):

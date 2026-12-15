@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c2hf28fy55t4e"
-path="res://.godot/imported/bldg_arab_desert_house_Image_5.jpg-438662b8da2a36d6e7503719e100ab55.ctex"
+path.s3tc="res://.godot/imported/bldg_arab_desert_house_Image_5.jpg-438662b8da2a36d6e7503719e100ab55.s3tc.ctex"
+path.etc2="res://.godot/imported/bldg_arab_desert_house_Image_5.jpg-438662b8da2a36d6e7503719e100ab55.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "c10388be8dcb85f7da16246cc257a088"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/buildings_sketchfab/bldg_arab_desert_house_Image_5.jpg"
-dest_files=["res://.godot/imported/bldg_arab_desert_house_Image_5.jpg-438662b8da2a36d6e7503719e100ab55.ctex"]
+dest_files=["res://.godot/imported/bldg_arab_desert_house_Image_5.jpg-438662b8da2a36d6e7503719e100ab55.s3tc.ctex", "res://.godot/imported/bldg_arab_desert_house_Image_5.jpg-438662b8da2a36d6e7503719e100ab55.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

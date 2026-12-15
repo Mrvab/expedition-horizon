@@ -36,14 +36,9 @@ float rp_noise(vec2 p) {
 }
 
 float rp_fbm(vec2 p) {
-	float s = 0.0;
-	float a = 0.5;
-	for (int o = 0; o < 4; o++) {
-		s += rp_noise(p) * a;
-		p = p * 2.03 + 17.1;
-		a *= 0.5;
-	}
-	return s / 0.9375;
+	float s = rp_noise(p) * 0.65;
+	s += rp_noise(p * 2.05 + 17.1) * 0.35;
+	return s;
 }
 
 vec3 rp_ramp(float h) {

@@ -48,6 +48,7 @@ class SubTileData:
 	var cached_verts: PackedVector3Array = PackedVector3Array()
 	var cached_indices: PackedInt32Array = PackedInt32Array()
 	var has_water_dip: bool = false
+	var max_abs_delta: float = 0.0
 
 # Chunk coordinates on Cube-Sphere
 var face_index: int = 0
@@ -89,6 +90,13 @@ static var _fallback_zero_tex: ImageTexture
 static var _active_deform_mats: Array[ShaderMaterial] = []
 static var _active_zone_mats: Array[ShaderMaterial] = []
 static var _current_wetness: float = 0.0
+
+static func release_cached_resources() -> void:
+	terrain_shader_mat = null
+	water_shader_mat = null
+	_fallback_zero_tex = null
+	_active_deform_mats.clear()
+	_active_zone_mats.clear()
 
 static func set_settlement_shader_data(_clusters: Array[Dictionary]) -> void:
 	pass
@@ -178,7 +186,7 @@ func _setup_nodes() -> void:
 	mesh_instance = MeshInstance3D.new()
 	mesh_instance.name = "TerrainMesh"
 	mesh_instance.material_override = _get_material()
-	mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mesh_instance)
 
 	water_mesh_instance = MeshInstance3D.new()
@@ -344,6 +352,8 @@ static func build_chunk_data(
 	var use_snapshot: bool = not deform_snapshot.is_empty()
 	var has_base_h: bool = biome_mgr.has_method("get_base_height_3d")
 	var has_fast_sample: bool = biome_mgr.has_method("sample_base_vertex_3d")
+	var dm = biome_mgr.get("destruction_manager")
+	var chunk_has_deform: bool = dm != null and (not dm.has_method("has_chunk_deform") or dm.has_chunk_deform(f_idx, cx, cy))
 
 	# Pass 1: Spherical vertex positions, biome weights, river/moisture metadata, deform delta
 	for iv in range(vert_count_per_side):
@@ -369,9 +379,11 @@ static func build_chunk_data(
 				if use_snapshot:
 					delta = _sample_snapshot_delta(u_val, v_val, u_min, v_min, u_step_span, deform_snapshot)
 					h = clampf(base_h + delta, PlanetDestructionClass.BEDROCK_ELEVATION, PlanetDestructionClass.MAX_TERRAIN_ELEVATION)
-				else:
-					h = biome_mgr.get_height_3d(sphere_dir) if biome_mgr.destruction_manager != null else base_h
+				elif chunk_has_deform:
+					h = dm.apply_height_deformation(sphere_dir, base_h)
 					delta = h - base_h
+				else:
+					h = base_h
 				w = sv["weights"]
 				river_f = float(sv["river_factor"])
 				moist = float(sv["moisture"])
@@ -406,7 +418,7 @@ static func build_chunk_data(
 	# Pass 4: Local Faceted Water Mesh if this chunk intersects WATER_LEVEL
 	var water_data: Dictionary = {}
 	if has_water:
-		water_data = _build_water_surface_data(f_idx, u_min, u_max, v_min, v_max, maxi(8, mini(24, subs / 2)))
+		water_data = _build_water_surface_data(f_idx, u_min, u_max, v_min, v_max, maxi(8, mini(24, subs / 2)), verts, subs)
 
 	# Pass 5: Vegetation & Landmark Data
 	var destroyed_veg: PackedByteArray = deform_snapshot.get("destroyed_veg_bits", PackedByteArray())
@@ -758,28 +770,51 @@ static func build_subtile_base_data(
 		"uvs2": uvs2,
 	}
 
-static func _build_water_surface_data(f_idx: int, u_min: float, u_max: float, v_min: float, v_max: float, w_subs: int) -> Dictionary:
+static func _build_water_surface_data(f_idx: int, u_min: float, u_max: float, v_min: float, v_max: float, w_subs: int, terrain_verts: PackedVector3Array = PackedVector3Array(), terrain_subs: int = 0) -> Dictionary:
 	var w_r: float = BiomeManagerClass.PLANET_RADIUS + BiomeManagerClass.WATER_LEVEL
 	var side: int = w_subs + 1
 	var total: int = side * side
 	var w_verts := PackedVector3Array()
 	var w_norms := PackedVector3Array()
 	var w_uvs := PackedVector2Array()
+	var w_colors := PackedColorArray()
 	var w_idx := PackedInt32Array()
 	w_verts.resize(total)
 	w_norms.resize(total)
 	w_uvs.resize(total)
+	w_colors.resize(total)
 	w_idx.resize(w_subs * w_subs * 6)
 
+	var has_terrain_grid: bool = terrain_subs > 0 and terrain_verts.size() == (terrain_subs + 1) * (terrain_subs + 1)
+	var t_side: int = terrain_subs + 1
+	var water_elev: float = BiomeManagerClass.PLANET_RADIUS + BiomeManagerClass.WATER_LEVEL
+
 	for iv in range(side):
-		var v_val: float = lerpf(v_min, v_max, float(iv) / float(w_subs))
+		var v_ratio: float = float(iv) / float(w_subs)
+		var v_val: float = lerpf(v_min, v_max, v_ratio)
 		for iu in range(side):
-			var u_val: float = lerpf(u_min, u_max, float(iu) / float(w_subs))
+			var u_ratio: float = float(iu) / float(w_subs)
+			var u_val: float = lerpf(u_min, u_max, u_ratio)
 			var i: int = iv * side + iu
 			var s_dir: Vector3 = get_cube_point(f_idx, u_val, v_val).normalized()
 			w_verts[i] = s_dir * w_r
 			w_norms[i] = s_dir
 			w_uvs[i] = Vector2(u_val * 8.0, v_val * 8.0)
+			var depth_n: float = 1.0
+			if has_terrain_grid:
+				var fu: float = u_ratio * float(terrain_subs)
+				var fv: float = v_ratio * float(terrain_subs)
+				var iu0: int = clampi(int(floor(fu)), 0, terrain_subs - 1)
+				var iv0: int = clampi(int(floor(fv)), 0, terrain_subs - 1)
+				var tu: float = fu - float(iu0)
+				var tv: float = fv - float(iv0)
+				var r00: float = terrain_verts[iv0 * t_side + iu0].length()
+				var r10: float = terrain_verts[iv0 * t_side + iu0 + 1].length()
+				var r01: float = terrain_verts[(iv0 + 1) * t_side + iu0].length()
+				var r11: float = terrain_verts[(iv0 + 1) * t_side + iu0 + 1].length()
+				var t_r: float = lerpf(lerpf(r00, r10, tu), lerpf(r01, r11, tu), tv)
+				depth_n = clampf((water_elev - t_r) / 6.0, 0.0, 1.0)
+			w_colors[i] = Color(depth_n, 0.0, 0.0, 1.0)
 
 	var ptr: int = 0
 	for iv in range(w_subs):
@@ -801,6 +836,7 @@ static func _build_water_surface_data(f_idx: int, u_min: float, u_max: float, v_
 		"verts": w_verts,
 		"normals": w_norms,
 		"uvs": w_uvs,
+		"colors": w_colors,
 		"indices": w_idx
 	}
 
@@ -911,6 +947,8 @@ func _apply_water_data(w_data: Dictionary) -> void:
 	w_arrays[Mesh.ARRAY_VERTEX] = w_data["verts"]
 	w_arrays[Mesh.ARRAY_NORMAL] = w_data["normals"]
 	w_arrays[Mesh.ARRAY_TEX_UV] = w_data["uvs"]
+	if w_data.has("colors"):
+		w_arrays[Mesh.ARRAY_COLOR] = w_data["colors"]
 	w_arrays[Mesh.ARRAY_INDEX] = w_data["indices"]
 	var w_mesh := ArrayMesh.new()
 	w_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, w_arrays)
@@ -926,7 +964,7 @@ func ensure_water_mesh() -> void:
 	var u_step: float = 2.0 / float(chunks_per_face)
 	var u_min: float = -1.0 + float(chunk_cx) * u_step
 	var v_min: float = -1.0 + float(chunk_cy) * u_step
-	var w_data: Dictionary = _build_water_surface_data(face_index, u_min, u_min + u_step, v_min, v_min + u_step, 16)
+	var w_data: Dictionary = _build_water_surface_data(face_index, u_min, u_min + u_step, v_min, v_min + u_step, 16, cached_verts, subdivisions)
 	_apply_water_data(w_data)
 
 func apply_macro_mesh_only(data: Dictionary, enable_collision: bool) -> void:
@@ -1185,6 +1223,7 @@ func rebuild_subtile(
 		var d_stride: int = maxi(1, PlanetDestructionClass.TILE_SUBS / eff_subs)
 		var d_side: int = PlanetDestructionClass.TILE_VERT_SIDE
 		var dipped_water: bool = false
+		var max_d: float = 0.0
 
 		for iv in range(side):
 			var biv: int = iv * base_stride
@@ -1197,6 +1236,9 @@ func rebuild_subtile(
 				var delta: float = 0.0
 				if has_h and h_arr.size() == PlanetDestructionClass.TILE_VERT_COUNT:
 					delta = h_arr[div * d_side + iu * d_stride]
+					var ad: float = absf(delta)
+					if ad > max_d:
+						max_d = ad
 
 				var h: float = clampf(st.base_heights[b_idx] + delta, PlanetDestructionClass.BEDROCK_ELEVATION, PlanetDestructionClass.MAX_TERRAIN_ELEVATION)
 				if h < BiomeManagerClass.WATER_LEVEL + 0.65:
@@ -1209,6 +1251,7 @@ func rebuild_subtile(
 				custom0[idx * 2] = delta
 				custom0[idx * 2 + 1] = 0.0
 
+		st.max_abs_delta = max_d
 		# Power-of-2 boundary edge stitching to eliminate T-junctions across LOD steps
 		_stitch_tile_edges(verts, colors, uvs2, custom0, eff_subs, edge_segs)
 
@@ -1224,13 +1267,14 @@ func rebuild_subtile(
 			ensure_water_mesh()
 
 	# 3. Rebuild ConcavePolygonShape3D collision (backface_collision = false)
-	# Use 48x48 full density where craters/deformations exist, and 24x24 (4x faster BVH) on intact terrain.
+	# Use 24x24 strided (~1.54m quads, ~1.5ms BVH) on intact or lightly rutted tiles; only build 48x48 for deep craters (>= 0.22m).
 	var has_h_col: bool = bool(deform_snap.get("has_height", false))
+	var need_full_crater_col: bool = has_h_col and st.max_abs_delta >= 0.22
 	if build_col:
 		if not st.col_active or st.col_shape.shape == null or (allow_col_rebuild and update_mesh):
 			if st.cached_verts.size() > 0 and st.cached_indices.size() > 0:
 				var faces: PackedVector3Array
-				if not has_h_col and st.current_subs >= 48 and (st.current_subs % 2) == 0:
+				if st.current_subs >= 48 and (st.current_subs % 2) == 0 and not need_full_crater_col:
 					faces = _extract_strided_col_faces(st.cached_verts, st.current_subs, 2)
 				else:
 					faces = PackedVector3Array()

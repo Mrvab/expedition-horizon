@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://d3uag7sru10wo"
-path="res://.godot/imported/flora_forest_mushrooms_Image_0.png-1fe70c69c1c508347fb7007866bdf88e.ctex"
+path.s3tc="res://.godot/imported/flora_forest_mushrooms_Image_0.png-1fe70c69c1c508347fb7007866bdf88e.s3tc.ctex"
+path.etc2="res://.godot/imported/flora_forest_mushrooms_Image_0.png-1fe70c69c1c508347fb7007866bdf88e.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "6f5e24d7f6c8ca9f43064094f321437b"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/flora_forest_mushrooms_Image_0.png"
-dest_files=["res://.godot/imported/flora_forest_mushrooms_Image_0.png-1fe70c69c1c508347fb7007866bdf88e.ctex"]
+dest_files=["res://.godot/imported/flora_forest_mushrooms_Image_0.png-1fe70c69c1c508347fb7007866bdf88e.s3tc.ctex", "res://.godot/imported/flora_forest_mushrooms_Image_0.png-1fe70c69c1c508347fb7007866bdf88e.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

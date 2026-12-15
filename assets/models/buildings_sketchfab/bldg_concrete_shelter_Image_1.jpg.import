@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://brmy5f2filt87"
-path="res://.godot/imported/bldg_concrete_shelter_Image_1.jpg-6470fac6e312d9cc4fac63d03157cb8d.ctex"
+path.s3tc="res://.godot/imported/bldg_concrete_shelter_Image_1.jpg-6470fac6e312d9cc4fac63d03157cb8d.s3tc.ctex"
+path.etc2="res://.godot/imported/bldg_concrete_shelter_Image_1.jpg-6470fac6e312d9cc4fac63d03157cb8d.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "6b48709a88b4452a303fb89513d974c6"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/buildings_sketchfab/bldg_concrete_shelter_Image_1.jpg"
-dest_files=["res://.godot/imported/bldg_concrete_shelter_Image_1.jpg-6470fac6e312d9cc4fac63d03157cb8d.ctex"]
+dest_files=["res://.godot/imported/bldg_concrete_shelter_Image_1.jpg-6470fac6e312d9cc4fac63d03157cb8d.s3tc.ctex", "res://.godot/imported/bldg_concrete_shelter_Image_1.jpg-6470fac6e312d9cc4fac63d03157cb8d.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://gb8ge3vu706p"
-path="res://.godot/imported/prop_barrel_explosive_Image_0.jpg-b6fc0f7a5bddfaa2abcc9d74464f499d.ctex"
+path.s3tc="res://.godot/imported/prop_barrel_explosive_Image_0.jpg-b6fc0f7a5bddfaa2abcc9d74464f499d.s3tc.ctex"
+path.etc2="res://.godot/imported/prop_barrel_explosive_Image_0.jpg-b6fc0f7a5bddfaa2abcc9d74464f499d.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "218797435e5f61e3acc15e3d2eee2d65"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/settlement_props/prop_barrel_explosive_Image_0.jpg"
-dest_files=["res://.godot/imported/prop_barrel_explosive_Image_0.jpg-b6fc0f7a5bddfaa2abcc9d74464f499d.ctex"]
+dest_files=["res://.godot/imported/prop_barrel_explosive_Image_0.jpg-b6fc0f7a5bddfaa2abcc9d74464f499d.s3tc.ctex", "res://.godot/imported/prop_barrel_explosive_Image_0.jpg-b6fc0f7a5bddfaa2abcc9d74464f499d.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

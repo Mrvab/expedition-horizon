@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b5vmahjmekiih"
-path="res://.godot/imported/mod_barricade_planks_Image_2.jpg-98151285bcf24c5714865930ff9c60a3.ctex"
+path.s3tc="res://.godot/imported/mod_barricade_planks_Image_2.jpg-98151285bcf24c5714865930ff9c60a3.s3tc.ctex"
+path.etc2="res://.godot/imported/mod_barricade_planks_Image_2.jpg-98151285bcf24c5714865930ff9c60a3.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "949dc93bf886425951fd7284b56533ba"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/base_building/mod_barricade_planks_Image_2.jpg"
-dest_files=["res://.godot/imported/mod_barricade_planks_Image_2.jpg-98151285bcf24c5714865930ff9c60a3.ctex"]
+dest_files=["res://.godot/imported/mod_barricade_planks_Image_2.jpg-98151285bcf24c5714865930ff9c60a3.s3tc.ctex", "res://.godot/imported/mod_barricade_planks_Image_2.jpg-98151285bcf24c5714865930ff9c60a3.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

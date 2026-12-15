@@ -202,11 +202,15 @@ static func preload_assets() -> void:
 			Vector3(0.82, 0.0, -1.6),
 			Vector3(-0.82, 0.0, 1.6),
 			Vector3(0.82, 0.0, 1.6),
-			Vector3(-0.82, 0.25, -1.6),
-			Vector3(0.82, 0.25, -1.6),
-			Vector3(-0.82, 2.8, 1.6),
-			Vector3(0.82, 2.8, 1.6),
+			Vector3(-0.82, 2.8, -1.6),
+			Vector3(0.82, 2.8, -1.6),
+			Vector3(-0.82, 0.25, 1.6),
+			Vector3(0.82, 0.25, 1.6),
 		])
+
+static func release_cached_resources() -> void:
+	_scene_cache.clear()
+	_stair_shape_cache = null
 
 static func get_spec(m_type: String) -> Dictionary:
 	return CATALOG.get(m_type, {})
@@ -266,10 +270,11 @@ func _build_scene(spec: Dictionary) -> void:
 	var mesh_nodes: Array[Node] = vis.find_children("*", "MeshInstance3D", true, false)
 	if vis is MeshInstance3D:
 		mesh_nodes.append(vis)
+	var no_shadow: bool = module_id in ["living_bed", "living_lantern", "living_storage_crate", "window_barricade"]
 	for mn in mesh_nodes:
 		var mi := mn as MeshInstance3D
 		if mi:
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if no_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 	_body = StaticBody3D.new()
 	_body.name = "ModuleBody"
@@ -298,15 +303,10 @@ func _build_scene(spec: Dictionary) -> void:
 		_cur_door_yaw = deg_to_rad(88.0) if is_open else 0.0
 		_target_door_yaw = _cur_door_yaw
 		_hinge_pivot.rotation.y = _cur_door_yaw
-		set_process(true)
+		set_process(false)
 	else:
 		add_child(_body)
 		add_child(vis)
-		if module_id == "window_barricade":
-			if socket_kind == "window":
-				vis.position.y = -0.35
-			else:
-				vis.position.y = 0.50
 		_populate_non_door_colliders(vis.position)
 
 		if module_id == "living_lantern":
@@ -319,8 +319,7 @@ func _build_scene(spec: Dictionary) -> void:
 			_lantern_light.omni_attenuation = 1.25
 			_lantern_light.shadow_enabled = false
 			add_child(_lantern_light)
-		if module_id == "living_storage_crate":
-			set_process(true)
+		set_process(false)
 
 func _populate_non_door_colliders(vis_offset: Vector3) -> void:
 	match module_id:
@@ -362,11 +361,23 @@ func _add_box_col(sz: Vector3, pos: Vector3) -> void:
 	_body.add_child(col)
 
 func _process(delta: float) -> void:
+	var keep_active: bool = false
 	if supply_cooldown_sec > 0.0:
 		supply_cooldown_sec = maxf(0.0, supply_cooldown_sec - delta)
+		if supply_cooldown_sec > 0.0:
+			keep_active = true
 	if is_instance_valid(_hinge_pivot) and absf(_cur_door_yaw - _target_door_yaw) > 0.002:
 		_cur_door_yaw = lerpf(_cur_door_yaw, _target_door_yaw, clampf(delta * 10.5, 0.0, 1.0))
 		_hinge_pivot.rotation.y = _cur_door_yaw
+		if absf(_cur_door_yaw - _target_door_yaw) > 0.002:
+			keep_active = true
+	if not keep_active:
+		set_process(false)
+
+func start_supply_cooldown(sec: float) -> void:
+	supply_cooldown_sec = sec
+	if sec > 0.0:
+		set_process(true)
 
 func is_door() -> bool:
 	return bool(CATALOG.get(module_id, {}).get("is_door", false))
@@ -392,6 +403,7 @@ func toggle_open() -> Dictionary:
 		is_locked = false
 	is_open = not is_open
 	_target_door_yaw = deg_to_rad(88.0) if is_open else 0.0
+	set_process(true)
 	module_state_changed.emit(self)
 	if parent_building != null and is_instance_valid(parent_building) and parent_building.has_method("notify_shelter_changed"):
 		parent_building.notify_shelter_changed()
@@ -404,6 +416,7 @@ func toggle_lock() -> bool:
 	if is_locked and is_open:
 		is_open = false
 		_target_door_yaw = 0.0
+		set_process(true)
 	module_state_changed.emit(self)
 	if parent_building != null and is_instance_valid(parent_building) and parent_building.has_method("notify_shelter_changed"):
 		parent_building.notify_shelter_changed()

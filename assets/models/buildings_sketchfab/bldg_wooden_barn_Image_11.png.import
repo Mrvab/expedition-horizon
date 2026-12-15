@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c0q7r2afsyftp"
-path="res://.godot/imported/bldg_wooden_barn_Image_11.png-a45f4cacbeead640508b2ac4325b7cc5.ctex"
+path.s3tc="res://.godot/imported/bldg_wooden_barn_Image_11.png-a45f4cacbeead640508b2ac4325b7cc5.s3tc.ctex"
+path.etc2="res://.godot/imported/bldg_wooden_barn_Image_11.png-a45f4cacbeead640508b2ac4325b7cc5.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "09a1d434dbd7197e7c3af8a7c28ca38b"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/buildings_sketchfab/bldg_wooden_barn_Image_11.png"
-dest_files=["res://.godot/imported/bldg_wooden_barn_Image_11.png-a45f4cacbeead640508b2ac4325b7cc5.ctex"]
+dest_files=["res://.godot/imported/bldg_wooden_barn_Image_11.png-a45f4cacbeead640508b2ac4325b7cc5.s3tc.ctex", "res://.godot/imported/bldg_wooden_barn_Image_11.png-a45f4cacbeead640508b2ac4325b7cc5.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

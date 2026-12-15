@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://5nm4qe2ch47l"
-path="res://.godot/imported/mod_door_wood_Image_0.jpg-f4623726854677fe8b58c3791e301a37.ctex"
+path.s3tc="res://.godot/imported/mod_door_wood_Image_0.jpg-f4623726854677fe8b58c3791e301a37.s3tc.ctex"
+path.etc2="res://.godot/imported/mod_door_wood_Image_0.jpg-f4623726854677fe8b58c3791e301a37.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "f67fefcfa656c4d2f5346979fcf8ccc9"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/base_building/mod_door_wood_Image_0.jpg"
-dest_files=["res://.godot/imported/mod_door_wood_Image_0.jpg-f4623726854677fe8b58c3791e301a37.ctex"]
+dest_files=["res://.godot/imported/mod_door_wood_Image_0.jpg-f4623726854677fe8b58c3791e301a37.s3tc.ctex", "res://.godot/imported/mod_door_wood_Image_0.jpg-f4623726854677fe8b58c3791e301a37.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

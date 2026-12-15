@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dh12hliyxwmqa"
-path="res://.godot/imported/flora_meadow_clover_Image_1.png-8babc969d9b52e4c260b17aaed91528d.ctex"
+path.s3tc="res://.godot/imported/flora_meadow_clover_Image_1.png-8babc969d9b52e4c260b17aaed91528d.s3tc.ctex"
+path.etc2="res://.godot/imported/flora_meadow_clover_Image_1.png-8babc969d9b52e4c260b17aaed91528d.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "316f8a554a8b6e6a8ba2c34ed56a52df"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/flora_meadow_clover_Image_1.png"
-dest_files=["res://.godot/imported/flora_meadow_clover_Image_1.png-8babc969d9b52e4c260b17aaed91528d.ctex"]
+dest_files=["res://.godot/imported/flora_meadow_clover_Image_1.png-8babc969d9b52e4c260b17aaed91528d.s3tc.ctex", "res://.godot/imported/flora_meadow_clover_Image_1.png-8babc969d9b52e4c260b17aaed91528d.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

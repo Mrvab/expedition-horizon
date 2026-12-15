@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bpy53wh24kyw0"
-path="res://.godot/imported/bldg_erangle_house_bldg_erangle_house_atlas.jpg-46d49480c6b2127902a1b8278b8cbb47.ctex"
+path.s3tc="res://.godot/imported/bldg_erangle_house_bldg_erangle_house_atlas.jpg-46d49480c6b2127902a1b8278b8cbb47.s3tc.ctex"
+path.etc2="res://.godot/imported/bldg_erangle_house_bldg_erangle_house_atlas.jpg-46d49480c6b2127902a1b8278b8cbb47.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "df47c5d24ecb92ad81858707a6d4315a"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/buildings_sketchfab/bldg_erangle_house_bldg_erangle_house_atlas.jpg"
-dest_files=["res://.godot/imported/bldg_erangle_house_bldg_erangle_house_atlas.jpg-46d49480c6b2127902a1b8278b8cbb47.ctex"]
+dest_files=["res://.godot/imported/bldg_erangle_house_bldg_erangle_house_atlas.jpg-46d49480c6b2127902a1b8278b8cbb47.s3tc.ctex", "res://.godot/imported/bldg_erangle_house_bldg_erangle_house_atlas.jpg-46d49480c6b2127902a1b8278b8cbb47.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

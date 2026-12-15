@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dwsr2jt7ancyb"
-path="res://.godot/imported/zombie_walker_female-zombie-1_Bottom_diffuse.png-0a6044a7655c839bb6e9ff87188dc6f2.ctex"
+path.s3tc="res://.godot/imported/zombie_walker_female-zombie-1_Bottom_diffuse.png-0a6044a7655c839bb6e9ff87188dc6f2.s3tc.ctex"
+path.etc2="res://.godot/imported/zombie_walker_female-zombie-1_Bottom_diffuse.png-0a6044a7655c839bb6e9ff87188dc6f2.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "51f9af51e81e92be71f79b3bbba2723c"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/zombies/zombie_walker_female-zombie-1_Bottom_diffuse.png"
-dest_files=["res://.godot/imported/zombie_walker_female-zombie-1_Bottom_diffuse.png-0a6044a7655c839bb6e9ff87188dc6f2.ctex"]
+dest_files=["res://.godot/imported/zombie_walker_female-zombie-1_Bottom_diffuse.png-0a6044a7655c839bb6e9ff87188dc6f2.s3tc.ctex", "res://.godot/imported/zombie_walker_female-zombie-1_Bottom_diffuse.png-0a6044a7655c839bb6e9ff87188dc6f2.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

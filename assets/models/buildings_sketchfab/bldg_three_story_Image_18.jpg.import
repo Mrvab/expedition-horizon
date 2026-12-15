@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://blta41yd7j5ha"
-path="res://.godot/imported/bldg_three_story_Image_18.jpg-07687efe3cd2b8aa586900d23df07d4a.ctex"
+path.s3tc="res://.godot/imported/bldg_three_story_Image_18.jpg-07687efe3cd2b8aa586900d23df07d4a.s3tc.ctex"
+path.etc2="res://.godot/imported/bldg_three_story_Image_18.jpg-07687efe3cd2b8aa586900d23df07d4a.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "bcebd9ee3be20e848da113b0672035fa"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/buildings_sketchfab/bldg_three_story_Image_18.jpg"
-dest_files=["res://.godot/imported/bldg_three_story_Image_18.jpg-07687efe3cd2b8aa586900d23df07d4a.ctex"]
+dest_files=["res://.godot/imported/bldg_three_story_Image_18.jpg-07687efe3cd2b8aa586900d23df07d4a.s3tc.ctex", "res://.godot/imported/bldg_three_story_Image_18.jpg-07687efe3cd2b8aa586900d23df07d4a.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://xpkpveknc7ap"
-path="res://.godot/imported/prop_street_lamp_Image_2.png-3a2ca4d2887ec8601a5c9b63ef12f192.ctex"
+path.s3tc="res://.godot/imported/prop_street_lamp_Image_2.png-3a2ca4d2887ec8601a5c9b63ef12f192.s3tc.ctex"
+path.etc2="res://.godot/imported/prop_street_lamp_Image_2.png-3a2ca4d2887ec8601a5c9b63ef12f192.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "1e97bf11e3e7978e970e276ce5a26439"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/settlement_props/prop_street_lamp_Image_2.png"
-dest_files=["res://.godot/imported/prop_street_lamp_Image_2.png-3a2ca4d2887ec8601a5c9b63ef12f192.ctex"]
+dest_files=["res://.godot/imported/prop_street_lamp_Image_2.png-3a2ca4d2887ec8601a5c9b63ef12f192.s3tc.ctex", "res://.godot/imported/prop_street_lamp_Image_2.png-3a2ca4d2887ec8601a5c9b63ef12f192.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

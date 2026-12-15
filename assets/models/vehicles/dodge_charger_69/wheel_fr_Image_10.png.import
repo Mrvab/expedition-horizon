@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dhri3c26d52wm"
-path="res://.godot/imported/wheel_fr_Image_10.png-186ad65e386d8cd5cdc261ce5345cc20.ctex"
+path.s3tc="res://.godot/imported/wheel_fr_Image_10.png-186ad65e386d8cd5cdc261ce5345cc20.s3tc.ctex"
+path.etc2="res://.godot/imported/wheel_fr_Image_10.png-186ad65e386d8cd5cdc261ce5345cc20.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "dbbb9b9e51c814d1ae4eb84b39b74afd"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/vehicles/dodge_charger_69/wheel_fr_Image_10.png"
-dest_files=["res://.godot/imported/wheel_fr_Image_10.png-186ad65e386d8cd5cdc261ce5345cc20.ctex"]
+dest_files=["res://.godot/imported/wheel_fr_Image_10.png-186ad65e386d8cd5cdc261ce5345cc20.s3tc.ctex", "res://.godot/imported/wheel_fr_Image_10.png-186ad65e386d8cd5cdc261ce5345cc20.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

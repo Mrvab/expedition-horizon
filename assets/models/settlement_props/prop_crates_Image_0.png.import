@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://d10wib357cu36"
-path="res://.godot/imported/prop_crates_Image_0.png-07695d06ad8c942ec4ba8d71ad517b72.ctex"
+path.s3tc="res://.godot/imported/prop_crates_Image_0.png-07695d06ad8c942ec4ba8d71ad517b72.s3tc.ctex"
+path.etc2="res://.godot/imported/prop_crates_Image_0.png-07695d06ad8c942ec4ba8d71ad517b72.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "add23b46774d6fbc209bc797908fd662"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/settlement_props/prop_crates_Image_0.png"
-dest_files=["res://.godot/imported/prop_crates_Image_0.png-07695d06ad8c942ec4ba8d71ad517b72.ctex"]
+dest_files=["res://.godot/imported/prop_crates_Image_0.png-07695d06ad8c942ec4ba8d71ad517b72.s3tc.ctex", "res://.godot/imported/prop_crates_Image_0.png-07695d06ad8c942ec4ba8d71ad517b72.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

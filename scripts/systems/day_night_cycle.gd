@@ -48,6 +48,10 @@ var lightning_timer: float = 3.5
 var lightning_flash: float = 0.0
 
 var _default_ref_dir: Vector3 = Vector3(0.873074, -0.065733, -0.483137).normalized()
+var _last_emitted_total_min: int = -1
+var _uniform_accum: float = 0.0
+var _last_light_ref_pos: Vector3 = Vector3.ZERO
+var _force_light_sync: bool = true
 
 signal time_changed(hours: float, time_string: String)
 
@@ -59,6 +63,7 @@ func set_target_vehicle(vehicle: Node3D) -> void:
 	target_vehicle_ref = vehicle
 	if cloud_system:
 		cloud_system.set_target(vehicle)
+	_force_light_sync = true
 	_update_lighting(0.0)
 
 func _setup_environment() -> void:
@@ -67,7 +72,7 @@ func _setup_environment() -> void:
 		sun_light.name = "SunLight"
 		sun_light.shadow_enabled = true
 		sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		sun_light.directional_shadow_max_distance = 220.0
+		sun_light.directional_shadow_max_distance = 150.0
 		sun_light.light_energy = 1.0
 		add_child(sun_light)
 
@@ -92,7 +97,8 @@ func _setup_environment() -> void:
 			sky_material = ShaderMaterial.new()
 			sky_material.shader = sh
 			sky.sky_material = sky_material
-			sky.process_mode = Sky.PROCESS_MODE_REALTIME
+			sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
+			sky.radiance_size = Sky.RADIANCE_SIZE_64
 		else:
 			fallback_sky_material = ProceduralSkyMaterial.new()
 			fallback_sky_material.sky_top_color = Color(0.25, 0.45, 0.85)
@@ -166,14 +172,22 @@ func _process(delta: float) -> void:
 		time_of_day = fmod(time_of_day + hours_per_sec * delta, 24.0)
 		_emit_time()
 
-	# Always update sky & light orientation so moving around the spherical globe
-	# keeps local horizon, sun/moon arcs, and clouds continuously aligned!
-	_update_lighting(delta)
+	# Keep sky, sun/moon orientation, and clouds aligned at 20Hz or immediately on movement/lightning
+	_uniform_accum += delta
+	var ref_now: Vector3 = _get_reference_position()
+	var moved_far: bool = ref_now.distance_squared_to(_last_light_ref_pos) > 4.0
+	if _force_light_sync or moved_far or lightning_flash > 0.001 or _uniform_accum >= 0.05:
+		var step_dt: float = _uniform_accum if _uniform_accum > 0.0 else delta
+		_uniform_accum = 0.0
+		_force_light_sync = false
+		_last_light_ref_pos = ref_now
+		_update_lighting(step_dt)
 
 func set_time(hours: float) -> void:
 	time_of_day = fmod(hours + 24.0, 24.0)
+	_force_light_sync = true
 	_update_lighting(0.0)
-	_emit_time()
+	_emit_time(true)
 
 func cycle_time_preset() -> void:
 	if time_of_day < 5.5:
@@ -206,6 +220,7 @@ func set_weather_state(
 	target_weather_fog_blend = clampf(fog_blend, 0.0, 1.0)
 	target_weather_aurora = clampf(aurora_override, 0.0, 1.0)
 	weather_lightning_enabled = enable_lightning
+	_force_light_sync = true
 
 func _get_reference_position() -> Vector3:
 	if is_inside_tree():
@@ -461,8 +476,11 @@ func _update_lighting(delta: float) -> void:
 			lightning_flash
 		)
 
-func _emit_time() -> void:
+func _emit_time(force: bool = false) -> void:
 	var total_mins: int = int(time_of_day * 60.0)
+	if not force and total_mins == _last_emitted_total_min:
+		return
+	_last_emitted_total_min = total_mins
 	var hrs: int = (total_mins / 60) % 24
 	var mins: int = total_mins % 60
 	var time_str: String = "%02d:%02d" % [hrs, mins]

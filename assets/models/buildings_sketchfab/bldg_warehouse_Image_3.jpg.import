@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cg58vv640kye0"
-path="res://.godot/imported/bldg_warehouse_Image_3.jpg-bcf1d52232ec63fb068003932a41374e.ctex"
+path.s3tc="res://.godot/imported/bldg_warehouse_Image_3.jpg-bcf1d52232ec63fb068003932a41374e.s3tc.ctex"
+path.etc2="res://.godot/imported/bldg_warehouse_Image_3.jpg-bcf1d52232ec63fb068003932a41374e.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "2063487dc3cffeaa462287ff0b1dba89"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/buildings_sketchfab/bldg_warehouse_Image_3.jpg"
-dest_files=["res://.godot/imported/bldg_warehouse_Image_3.jpg-bcf1d52232ec63fb068003932a41374e.ctex"]
+dest_files=["res://.godot/imported/bldg_warehouse_Image_3.jpg-bcf1d52232ec63fb068003932a41374e.s3tc.ctex", "res://.godot/imported/bldg_warehouse_Image_3.jpg-bcf1d52232ec63fb068003932a41374e.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

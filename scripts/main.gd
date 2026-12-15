@@ -12,6 +12,7 @@ const VehicleControllerClass = preload("res://scripts/vehicles/vehicle_controlle
 const VehicleCameraClass = preload("res://scripts/vehicles/vehicle_camera.gd")
 const PlayerCharacterClass = preload("res://scripts/player/player_character.gd")
 const ZombieManagerClass = preload("res://scripts/enemies/zombie_manager.gd")
+const NPCManagerClass = preload("res://scripts/npcs/npc_manager.gd")
 const WeaponFXClass = preload("res://scripts/weapons/weapon_fx.gd")
 const DayNightCycleClass = preload("res://scripts/systems/day_night_cycle.gd")
 const WeatherSystemClass = preload("res://scripts/systems/weather_system.gd")
@@ -43,6 +44,7 @@ var current_vehicle_index: int = 0
 var active_vehicle: VehicleControllerClass
 var player_character: PlayerCharacterClass
 var zombie_manager: ZombieManagerClass
+var npc_manager: NPCManagerClass
 var weapon_fx: WeaponFXClass
 var base_build_manager: BaseBuildManagerClass
 var is_on_foot: bool = true
@@ -55,6 +57,9 @@ var hud: GameHUDClass
 var expedition_map: ExpeditionMapClass
 var perf_monitor: PerformanceMonitorClass
 var destruction_fx_pool: DestructionFXPoolClass
+var _foot_hud_accum: float = 0.2
+var _last_foot_check_pos: Vector3 = Vector3.ZERO
+var _last_hud_on_foot: int = -1
 
 func _ready() -> void:
 	print("Initializing Expedition Horizon: Planetary Wilderness Driving...")
@@ -62,6 +67,7 @@ func _ready() -> void:
 	VegetationSpawnerClass.preload_assets()
 	SettlementManagerClass.preload_assets()
 	ZombieManagerClass.preload_assets()
+	NPCManagerClass.preload_assets()
 	_setup_subsystems()
 	var spawn_pos: Vector3 = world_streamer.biome_manager.get_scenic_start_location()
 	var spawn_rot: Basis = world_streamer.biome_manager.get_scenic_start_rotation()
@@ -188,6 +194,13 @@ func _setup_subsystems() -> void:
 	zombie_manager.name = "ZombieManager"
 	add_child(zombie_manager)
 
+	# 9b. Neutral, Helper & Looter NPC Coordinator
+	npc_manager = NPCManagerClass.new()
+	npc_manager.name = "NPCManager"
+	add_child(npc_manager)
+	if zombie_manager and zombie_manager.has_method("set_npc_manager"):
+		zombie_manager.set_npc_manager(npc_manager)
+
 	# 10. Weapon VFX & Explosive Rocket Simulation
 	weapon_fx = WeaponFXClass.new()
 	weapon_fx.name = "WeaponFX"
@@ -229,10 +242,16 @@ func _setup_subsystems() -> void:
 			vehicle_camera,
 			base_build_manager
 		)
+		world_streamer.settlement_manager.set_npc_manager(npc_manager)
 		world_streamer.settlement_manager.cluster_entered.connect(func(c_spec: Dictionary):
 			if hud and hud.has_method("show_settlement_notification"):
 				var b_name: String = str(world_streamer.biome_manager.BIOME_NAMES.get(int(c_spec.get("biome", 0)), ""))
 				hud.show_settlement_notification(str(c_spec.get("name", "")), str(c_spec.get("kind", "village")), b_name)
+		)
+		world_streamer.settlement_manager.camp_entered.connect(func(cp_spec: Dictionary):
+			if hud and hud.has_method("show_camp_notification"):
+				var b_name: String = str(world_streamer.biome_manager.BIOME_NAMES.get(int(cp_spec.get("biome", 0)), ""))
+				hud.show_camp_notification(str(cp_spec.get("name", "Looter Camp")), b_name)
 		)
 
 	# Connect environmental signals
@@ -266,7 +285,7 @@ func _spawn_vehicle(index: int, pos: Vector3, preserved_vel: Vector3 = Vector3.Z
 	if dir == Vector3.ZERO:
 		dir = Vector3(0.35, 0.75, -0.55).normalized()
 	var surface_pos: Vector3 = world_streamer.biome_manager.get_planet_surface_pos(dir)
-	active_vehicle.global_position = surface_pos + dir * 1.5
+	active_vehicle.global_position = surface_pos + dir * 0.18
 
 	if preserved_rot != Basis.IDENTITY:
 		active_vehicle.global_transform.basis = preserved_rot
@@ -286,6 +305,8 @@ func _spawn_vehicle(index: int, pos: Vector3, preserved_vel: Vector3 = Vector3.Z
 	_bind_subsystems_to_target(focus_target)
 	if zombie_manager:
 		zombie_manager.set_active_vehicle(active_vehicle)
+	if npc_manager:
+		npc_manager.set_active_vehicle(active_vehicle)
 
 	if audio_manager:
 		var prof: String = ENGINE_PROFILES[current_vehicle_index] if current_vehicle_index < ENGINE_PROFILES.size() else "firebird"
@@ -339,6 +360,19 @@ func _spawn_player_character(veh_pos: Vector3, veh_rot: Basis) -> void:
 			player_character,
 			active_vehicle,
 			day_night,
+			audio_manager,
+			hud,
+			vehicle_camera
+		)
+	if npc_manager:
+		player_character.set_npc_manager(npc_manager)
+		npc_manager.set_context(
+			world_streamer.biome_manager,
+			player_character,
+			active_vehicle,
+			world_streamer.settlement_manager if world_streamer else null,
+			zombie_manager,
+			weapon_fx,
 			audio_manager,
 			hud,
 			vehicle_camera
@@ -412,6 +446,8 @@ func _set_control_mode(on_foot: bool) -> void:
 	_bind_subsystems_to_target(focus_target)
 	if zombie_manager:
 		zombie_manager.set_control_mode(on_foot)
+	if npc_manager:
+		npc_manager.set_control_mode(on_foot)
 
 func _refresh_safehouse_map_marker() -> void:
 	if not expedition_map or not base_build_manager:
@@ -551,6 +587,8 @@ func _unhandled_input(_event: InputEvent) -> void:
 func regenerate_current_planet() -> void:
 	if not world_streamer:
 		return
+	if perf_monitor and perf_monitor.has_method("reset_warmup"):
+		perf_monitor.reset_warmup(1.8)
 	if base_build_manager:
 		base_build_manager.clear_all()
 		base_build_manager.reset_starter_resources()
@@ -570,6 +608,8 @@ func regenerate_current_planet() -> void:
 func regenerate_new_planet_seed() -> void:
 	if not world_streamer:
 		return
+	if perf_monitor and perf_monitor.has_method("reset_warmup"):
+		perf_monitor.reset_warmup(1.8)
 	var cur_seed: int = world_streamer.biome_manager.world_seed
 	var new_seed: int = randi_range(100, 999999)
 	while new_seed == cur_seed:
@@ -581,6 +621,8 @@ func regenerate_new_planet_seed() -> void:
 		destruction_fx_pool.clear_all()
 	if zombie_manager and zombie_manager.has_method("clear_all_zombies"):
 		zombie_manager.clear_all_zombies()
+	if npc_manager and npc_manager.has_method("clear_all"):
+		npc_manager.clear_all()
 	if base_build_manager:
 		base_build_manager.clear_all()
 		base_build_manager.reset_starter_resources()
@@ -645,6 +687,8 @@ func _reground_entities_after_regen() -> void:
 
 	if zombie_manager and zombie_manager.has_method("reground_all_zombies"):
 		zombie_manager.reground_all_zombies()
+	if npc_manager and npc_manager.has_method("clear_all"):
+		npc_manager.clear_all()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_EXIT_TREE:
@@ -668,7 +712,7 @@ func _switch_next_vehicle() -> void:
 	var next_idx: int = (current_vehicle_index + 1) % vehicle_scenes.size()
 	_spawn_vehicle(next_idx, cur_pos, cur_vel, cur_rot)
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not active_vehicle or not is_instance_valid(active_vehicle):
 		return
 
@@ -682,63 +726,74 @@ func _process(_delta: float) -> void:
 			player_character.is_in_water,
 			player_character.current_track_surface
 		)
-		var prompt_text: String = ""
-		var in_bldg_st: Dictionary = {}
-		var inside_bldg_flag: bool = false
-		if world_streamer and world_streamer.settlement_manager:
-			var chest_pos: Vector3 = player_character.global_position + player_character.global_position.normalized() * 0.9
-			var cur_b = world_streamer.settlement_manager.get_building_containing_point(chest_pos, true, 0.35)
-			if cur_b != null:
-				inside_bldg_flag = true
-				in_bldg_st = cur_b.get_shelter_status()
-			player_character.is_inside_building = inside_bldg_flag
-			player_character.is_inside_safehouse = bool(in_bldg_st.get("is_secured", false)) or bool(in_bldg_st.get("is_claimed_safehouse", false))
-			if cur_b == null:
-				var near_b = world_streamer.settlement_manager.get_building_containing_point(chest_pos, false, 1.8)
-				if near_b != null:
-					in_bldg_st = near_b.get_shelter_status()
+		_foot_hud_accum += delta
+		var bm_on_chk: bool = (base_build_manager != null and base_build_manager.build_mode_active)
+		var mode_changed_foot: bool = (_last_hud_on_foot != 1)
+		if mode_changed_foot or bm_on_chk or _foot_hud_accum >= 0.10 or player_character.global_position.distance_squared_to(_last_foot_check_pos) > 0.25:
+			_foot_hud_accum = 0.0
+			_last_foot_check_pos = player_character.global_position
+			_last_hud_on_foot = 1
+			var prompt_text: String = ""
+			var in_bldg_st: Dictionary = {}
+			var inside_bldg_flag: bool = false
+			var cur_b = null
+			var near_b = null
+			if world_streamer and world_streamer.settlement_manager:
+				var chest_pos: Vector3 = player_character.global_position + player_character.global_position.normalized() * 0.9
+				cur_b = world_streamer.settlement_manager.get_building_containing_point(chest_pos, true, 0.35)
+				if cur_b != null:
+					inside_bldg_flag = true
+					near_b = cur_b
+					in_bldg_st = cur_b.get_shelter_status()
+				player_character.is_inside_building = inside_bldg_flag
+				player_character.is_inside_safehouse = bool(in_bldg_st.get("is_secured", false)) or bool(in_bldg_st.get("is_claimed_safehouse", false))
+				if cur_b == null:
+					near_b = world_streamer.settlement_manager.get_building_containing_point(chest_pos, false, 1.8)
+					if near_b != null:
+						in_bldg_st = near_b.get_shelter_status()
 
-		if hud and hud.has_method("update_shelter_status"):
-			hud.update_shelter_status(in_bldg_st, not in_bldg_st.is_empty())
+			if hud and hud.has_method("update_shelter_status"):
+				hud.update_shelter_status(in_bldg_st, not in_bldg_st.is_empty())
 
-		if base_build_manager:
-			var bm_on: bool = base_build_manager.build_mode_active
-			if hud and hud.has_method("update_build_mode_hud"):
-				hud.update_build_mode_hud(
-					bm_on,
-					base_build_manager.get_selected_mod_type(),
-					base_build_manager.get_selected_spec(),
-					base_build_manager.wood_scrap,
-					base_build_manager.metal_scrap,
-					base_build_manager.preview_valid,
-					base_build_manager.preview_reason
-				)
-			if not bm_on:
-				var aim_r: Dictionary = player_character._get_camera_aim_ray()
-				var imod = base_build_manager.find_interactable_module(aim_r["origin"], aim_r["dir"], player_character.global_position)
-				if imod != null:
-					prompt_text = imod.get_prompt_label()
+			if base_build_manager:
+				if hud and hud.has_method("update_build_mode_hud"):
+					hud.update_build_mode_hud(
+						bm_on_chk,
+						base_build_manager.get_selected_mod_type(),
+						base_build_manager.get_selected_spec(),
+						base_build_manager.wood_scrap,
+						base_build_manager.metal_scrap,
+						base_build_manager.preview_valid,
+						base_build_manager.preview_reason
+					)
+				if not bm_on_chk:
+					var aim_r: Dictionary = player_character._get_camera_aim_ray()
+					var imod = base_build_manager.find_interactable_module(aim_r["origin"], aim_r["dir"], player_character.global_position)
+					if imod != null:
+						prompt_text = imod.get_prompt_label()
 
-		if prompt_text.is_empty() and world_streamer and world_streamer.settlement_manager:
-			var near_op_b = world_streamer.settlement_manager.get_nearest_building(player_character.global_position, 18.0)
-			if near_op_b != null:
-				var empty_sock: Dictionary = near_op_b.find_nearest_opening_socket(player_character.global_position + player_character.global_position.normalized() * 1.0, ["door", "window"], 2.3)
-				if not empty_sock.is_empty():
-					prompt_text = "Press [B] to Fortify %s Opening (Door / Barricade)" % str(empty_sock["socket"].get("kind", "door")).capitalize()
+			if prompt_text.is_empty() and world_streamer and world_streamer.settlement_manager:
+				var near_op_b = near_b if near_b != null else world_streamer.settlement_manager.get_nearest_building(player_character.global_position, 18.0)
+				if near_op_b != null:
+					var empty_sock: Dictionary = near_op_b.find_nearest_opening_socket(player_character.global_position + player_character.global_position.normalized() * 1.0, ["door", "window"], 2.3)
+					if not empty_sock.is_empty():
+						prompt_text = "Press [B] to Fortify %s Opening (Door / Barricade)" % str(empty_sock["socket"].get("kind", "door")).capitalize()
 
-		if prompt_text.is_empty():
-			var dist: float = player_character.global_position.distance_to(active_vehicle.global_position)
-			if dist <= VEHICLE_ENTER_DISTANCE:
-				prompt_text = "Press [E] to Enter %s" % active_vehicle.vehicle_name
+			if prompt_text.is_empty():
+				var dist: float = player_character.global_position.distance_to(active_vehicle.global_position)
+				if dist <= VEHICLE_ENTER_DISTANCE:
+					prompt_text = "Press [E] to Enter %s" % active_vehicle.vehicle_name
 
-		hud.set_interaction_prompt(prompt_text)
+			hud.set_interaction_prompt(prompt_text)
 	else:
-		if base_build_manager and base_build_manager.build_mode_active:
-			base_build_manager.set_build_mode(false)
-		if hud and hud.has_method("update_build_mode_hud"):
-			hud.update_build_mode_hud(false, "", {}, 0, 0, false, "")
-		if hud and hud.has_method("update_shelter_status"):
-			hud.update_shelter_status({}, false)
+		if _last_hud_on_foot != 0:
+			_last_hud_on_foot = 0
+			if base_build_manager and base_build_manager.build_mode_active:
+				base_build_manager.set_build_mode(false)
+			if hud and hud.has_method("update_build_mode_hud"):
+				hud.update_build_mode_hud(false, "", {}, 0, 0, false, "")
+			if hud and hud.has_method("update_shelter_status"):
+				hud.update_shelter_status({}, false)
 		# Update Audio Engine (RPM bands, load, brakes, handbrake, turbo, tires, scrape, water)
 		var skid_active: bool = active_vehicle.is_drifting or active_vehicle.get("is_skidding") == true or active_vehicle.get("is_wheel_spinning") == true
 		audio_manager.update_vehicle_audio(
@@ -780,3 +835,24 @@ func _on_weather_changed(w_name: String, _w_type: int) -> void:
 
 func _on_radio_station_changed(station_name: String) -> void:
 	hud.show_radio_banner(station_name)
+
+func _exit_tree() -> void:
+	if world_streamer and is_instance_valid(world_streamer):
+		world_streamer._wait_all_workers()
+		if world_streamer.settlement_manager and is_instance_valid(world_streamer.settlement_manager):
+			world_streamer.settlement_manager.clear_all()
+		for ch in world_streamer.loaded_chunks.values():
+			if ch != null and is_instance_valid(ch):
+				ch.clear()
+	EnterableBuildingClass.release_cached_resources()
+	DestructibleBuildingClass.release_cached_resources()
+	VegetationSpawnerClass.release_cached_resources()
+	TerrainChunkClass.release_cached_resources()
+	SettlementManagerClass.release_cached_resources()
+	BuildableModuleClass.release_cached_resources()
+	DestructionFXPoolClass.release_cached_resources()
+	WeaponFXClass.release_cached_resources()
+	DestructionNoiseAtlasClass.release_cached_resources()
+	preload("res://scripts/enemies/zombie_character.gd").release_cached_resources()
+	preload("res://scripts/npcs/npc_character.gd").release_cached_resources()
+	preload("res://scripts/world/settlement_layout.gd").release_cached_resources()

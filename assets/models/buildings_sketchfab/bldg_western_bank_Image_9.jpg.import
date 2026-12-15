@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dmj1fj20x7wum"
-path="res://.godot/imported/bldg_western_bank_Image_9.jpg-5dd144708b200a68182071897381deb4.ctex"
+path.s3tc="res://.godot/imported/bldg_western_bank_Image_9.jpg-5dd144708b200a68182071897381deb4.s3tc.ctex"
+path.etc2="res://.godot/imported/bldg_western_bank_Image_9.jpg-5dd144708b200a68182071897381deb4.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "39aca5ace2b93843fc1afcda6f250fad"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/buildings_sketchfab/bldg_western_bank_Image_9.jpg"
-dest_files=["res://.godot/imported/bldg_western_bank_Image_9.jpg-5dd144708b200a68182071897381deb4.ctex"]
+dest_files=["res://.godot/imported/bldg_western_bank_Image_9.jpg-5dd144708b200a68182071897381deb4.s3tc.ctex", "res://.godot/imported/bldg_western_bank_Image_9.jpg-5dd144708b200a68182071897381deb4.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

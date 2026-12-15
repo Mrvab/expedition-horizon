@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dxemx8wv42c82"
-path="res://.godot/imported/bldg_abandoned_house_Image_5.jpg-bb71b89ddf04415835a6f70173338b1f.ctex"
+path.s3tc="res://.godot/imported/bldg_abandoned_house_Image_5.jpg-bb71b89ddf04415835a6f70173338b1f.s3tc.ctex"
+path.etc2="res://.godot/imported/bldg_abandoned_house_Image_5.jpg-bb71b89ddf04415835a6f70173338b1f.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "bf34685262667da9a3eab4349a4005b3"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/buildings_sketchfab/bldg_abandoned_house_Image_5.jpg"
-dest_files=["res://.godot/imported/bldg_abandoned_house_Image_5.jpg-bb71b89ddf04415835a6f70173338b1f.ctex"]
+dest_files=["res://.godot/imported/bldg_abandoned_house_Image_5.jpg-bb71b89ddf04415835a6f70173338b1f.s3tc.ctex", "res://.godot/imported/bldg_abandoned_house_Image_5.jpg-bb71b89ddf04415835a6f70173338b1f.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

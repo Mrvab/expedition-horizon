@@ -79,12 +79,63 @@ static var mesh_ruin_stone_arch: Mesh
 static var mesh_grass_clump: Mesh
 static var mat_grass_wind: ShaderMaterial
 static var landmark_scenes: Dictionary = {}
+static var _landmark_shape_cache: Dictionary = {}
 
 static var meshes_loaded: bool = false
 
 static func get_grass_material() -> ShaderMaterial:
 	_setup_grass_tuft_mesh()
 	return mat_grass_wind
+
+static func release_cached_resources() -> void:
+	mesh_jungle_giant = null
+	mesh_palm = null
+	mesh_palm_bend = null
+	mesh_bush_jungle = null
+	mesh_fern = null
+	mesh_flower_meadow = null
+	mesh_clover = null
+	mesh_mushrooms = null
+	mesh_mossy_rock = null
+	mesh_water_lily = null
+	mesh_fallen_log = null
+	mesh_tree_stump = null
+	mesh_pine = null
+	mesh_pine_sketchfab = null
+	mesh_pine_detailed = null
+	mesh_pine_round = null
+	mesh_snowy_pine = null
+	mesh_birch = null
+	mesh_mountain_rock = null
+	mesh_scree_boulder = null
+	mesh_cairn = null
+	mesh_ice_spire = null
+	mesh_ice_boulder = null
+	mesh_glacier_crystal = null
+	mesh_frost_grass = null
+	mesh_snowdrops = null
+	mesh_coastal_cliff = null
+	mesh_savanna_plateau = null
+	mesh_autumn_oak = null
+	mesh_desert_cactus = null
+	mesh_cactus_cluster = null
+	mesh_desert_succulent = null
+	mesh_savanna_thornbush = null
+	mesh_canyon_rock = null
+	mesh_desert_boulder = null
+	mesh_desert_spire = null
+	mesh_camp_tent = null
+	mesh_camp_fence = null
+	mesh_campfire = null
+	mesh_ruin_obelisk = null
+	mesh_ruin_column = null
+	mesh_ruin_stone_arch = null
+	mesh_grass_clump = null
+	mat_grass_wind = null
+	landmark_scenes.clear()
+	_landmark_shape_cache.clear()
+	meshes_loaded = false
+	noise_cluster = null
 
 static func preload_assets() -> void:
 	_load_meshes()
@@ -250,6 +301,7 @@ var multimeshes_by_key: Dictionary = {}
 var grass_mmi: MultiMeshInstance3D = null
 var landmark_instances: Array[Node3D] = []
 var collision_body: StaticBody3D
+var arch_collision_body: StaticBody3D
 var _slot_meta: Dictionary = {} # int (slot_idx) -> {pos, gx, gy, kind, refs, grass_idx}
 var _slot_colliders: Dictionary = {} # int (slot_idx) -> Array[CollisionShape3D]
 var _shape_id_to_slot: Dictionary = {} # int (shape_owner_id) -> int (slot_idx)
@@ -278,6 +330,9 @@ func clear_scatter_only() -> void:
 	if is_instance_valid(collision_body):
 		collision_body.queue_free()
 		collision_body = null
+	if is_instance_valid(arch_collision_body):
+		arch_collision_body.queue_free()
+		arch_collision_body = null
 
 static var noise_cluster: FastNoiseLite = null
 
@@ -343,17 +398,20 @@ static func _align_basis_to(target_up: Vector3, rot_angle: float) -> Basis:
 static func _make_tree_transform(sphere_dir: Vector3, norm: Vector3, pos: Vector3, rot_y: float, scale_var: float, scale_mult: float, embed_depth: float) -> Transform3D:
 	var tree_up: Vector3 = (sphere_dir * 0.90 + norm * 0.10).normalized()
 	var b_tree: Basis = _align_basis_to(tree_up, rot_y).scaled(Vector3.ONE * (scale_var * scale_mult))
-	return Transform3D(b_tree, pos - sphere_dir * (embed_depth * scale_var))
+	var slope_sink: float = clampf(1.0 - clampf(norm.dot(sphere_dir), 0.0, 1.0), 0.0, 0.35) * 0.85
+	return Transform3D(b_tree, pos - sphere_dir * ((embed_depth + slope_sink) * scale_var))
 
 static func _make_flora_transform(sphere_dir: Vector3, norm: Vector3, pos: Vector3, rot_y: float, scale_var: float, scale_mult: float, embed_depth: float) -> Transform3D:
 	var flora_up: Vector3 = (norm * 0.78 + sphere_dir * 0.22).normalized()
 	var b_flora: Basis = _align_basis_to(flora_up, rot_y).scaled(Vector3.ONE * (scale_var * scale_mult))
-	return Transform3D(b_flora, pos - sphere_dir * (embed_depth * scale_var))
+	var slope_sink: float = clampf(1.0 - clampf(norm.dot(sphere_dir), 0.0, 1.0), 0.0, 0.35) * 0.55
+	return Transform3D(b_flora, pos - sphere_dir * ((embed_depth + slope_sink) * scale_var))
 
 static func _make_rock_transform(sphere_dir: Vector3, norm: Vector3, pos: Vector3, rot_y: float, scale_var: float, scale_mult: float, embed_depth: float) -> Transform3D:
 	var rock_up: Vector3 = (norm * 0.65 + sphere_dir * 0.35).normalized()
 	var b_rock: Basis = _align_basis_to(rock_up, rot_y).scaled(Vector3.ONE * (scale_var * scale_mult))
-	return Transform3D(b_rock, pos - sphere_dir * (embed_depth * scale_var))
+	var slope_sink: float = clampf(1.0 - clampf(norm.dot(sphere_dir), 0.0, 1.0), 0.0, 0.35) * 1.15
+	return Transform3D(b_rock, pos - sphere_dir * ((embed_depth + slope_sink) * scale_var))
 
 static func _hash3(x: float, y: float, z: float) -> float:
 	var n: float = sin(x * 12.9898 + y * 78.233 + z * 45.164) * 43758.5453
@@ -577,6 +635,48 @@ static func build_vegetation_data_spherical(
 
 	var c_noise: FastNoiseLite = _get_cluster_noise()
 	var grid_res: int = 26 # ~11.3m ecological slot spacing on 295m chunk (676 slots)
+	var v_side: int = subs + 1
+	var half_i: int = subs / 2
+	var chunk_center_dir: Vector3 = chunk_verts[half_i * v_side + half_i].normalized()
+	var c_ang_r: float = 0.0
+	for corner_v in [chunk_verts[0], chunk_verts[subs], chunk_verts[subs * v_side], chunk_verts[v_side * v_side - 1]]:
+		c_ang_r = maxf(c_ang_r, chunk_center_dir.angle_to(corner_v.normalized()))
+	c_ang_r += 0.015
+
+	var chunk_lmarks: Array[Dictionary] = []
+	for poi in BiomeManagerClass.PLANET_LANDMARKS:
+		var p_dir: Vector3 = (poi["dir"] as Vector3).normalized()
+		var clear_ang: float = float(poi["radius_rad"]) + float(poi.get("blend_rad", 0.012)) * 0.90
+		var is_pyr: bool = ("Pyramid" in poi["name"])
+		var max_r: float = clear_ang + (0.008 if is_pyr else 0.0)
+		if chunk_center_dir.angle_to(p_dir) <= c_ang_r + max_r:
+			chunk_lmarks.append({"dir": p_dir, "clear_ang": clear_ang, "is_pyramid": is_pyr})
+
+	var chunk_settlements: Array[Dictionary] = []
+	for sc in biome_mgr.settlement_clusters:
+		var sc_dir: Vector3 = sc["dir"]
+		var clear_ang_s: float = float(sc["clear_radius_m"]) / BiomeManagerClass.PLANET_RADIUS
+		if chunk_center_dir.angle_to(sc_dir) <= c_ang_r + clear_ang_s + 0.005:
+			chunk_settlements.append(sc)
+
+	var chunk_camps: Array[Dictionary] = []
+	if "looter_camps" in biome_mgr:
+		for cp in biome_mgr.looter_camps:
+			var cp_dir: Vector3 = cp["dir"]
+			var clear_ang_c: float = float(cp.get("clear_radius_m", 24.0)) / BiomeManagerClass.PLANET_RADIUS
+			if chunk_center_dir.angle_to(cp_dir) <= c_ang_r + clear_ang_c + 0.005:
+				chunk_camps.append(cp)
+
+	var rn = biome_mgr.get("road_network") if ("road_network" in biome_mgr) else null
+	var chunk_road_segs: Array[Dictionary] = []
+	var has_chunk_road_list: bool = false
+	if rn != null and rn.has_method("get_segments_for_chunk"):
+		chunk_road_segs = rn.get_segments_for_chunk(f_idx, cx, cy, c_per_face)
+		has_chunk_road_list = true
+
+	var has_fast_sample: bool = biome_mgr.has_method("sample_base_vertex_3d")
+	var dm = biome_mgr.get("destruction_manager")
+	var chunk_has_deform: bool = dm != null and (not dm.has_method("has_chunk_deform") or dm.has_chunk_deform(f_idx, cx, cy))
 
 	for gy in range(grid_res):
 		for gx in range(grid_res):
@@ -598,17 +698,28 @@ static func build_vegetation_data_spherical(
 			var j_v: float = clampf(seed_v + (fmod(cell_hash * 17.3, 1.0) - 0.5) * (0.75 / float(grid_res)), 0.01, 0.99)
 
 			var sample: Dictionary = _sample_spherical_chunk(j_u, j_v, chunk_verts, chunk_normals, subs)
-			var pos: Vector3 = sample["pos"]
 			var norm: Vector3 = sample["normal"]
-			var sphere_dir: Vector3 = pos.normalized()
-			var elev: float = pos.length() - BiomeManagerClass.PLANET_RADIUS
+			var sample_pos: Vector3 = sample["pos"]
+			var sphere_dir: Vector3 = sample_pos.normalized()
+			var approx_elev: float = sample_pos.length() - BiomeManagerClass.PLANET_RADIUS
+			if approx_elev < BiomeManagerClass.WATER_LEVEL - 2.2:
+				continue
+			var elev: float
+			var cached_sv: Dictionary = {}
+			if has_fast_sample:
+				cached_sv = biome_mgr.sample_base_vertex_3d(sphere_dir)
+				var base_h: float = float(cached_sv["base_height"])
+				elev = dm.apply_height_deformation(sphere_dir, base_h) if chunk_has_deform else base_h
+			else:
+				elev = biome_mgr.get_height_3d(sphere_dir)
+			var pos: Vector3 = sphere_dir * (BiomeManagerClass.PLANET_RADIUS + elev)
 
 			var rot_y: float = fmod(cell_hash * 29.7, 1.0) * TAU
 			var scale_var: float = 0.80 + fmod(cell_hash * 43.1, 0.48)
 
 			# Water lilies in calm shallow tropical water / river lagoons
 			if elev >= BiomeManagerClass.WATER_LEVEL - 0.35 and elev <= BiomeManagerClass.WATER_LEVEL + 0.15:
-				var w_water: Dictionary = biome_mgr.get_biome_weights_3d(sphere_dir, elev)
+				var w_water: Dictionary = cached_sv["weights"] if not cached_sv.is_empty() else biome_mgr.get_biome_weights_3d(sphere_dir, elev)
 				if w_water["jungle"] > 0.38 and fmod(cell_hash * 59.0, 1.0) > 0.62:
 					var wl_pos: Vector3 = sphere_dir * (BiomeManagerClass.PLANET_RADIUS + BiomeManagerClass.WATER_LEVEL + 0.04)
 					var b_wl: Basis = _align_basis_to(sphere_dir, rot_y).scaled(Vector3.ONE * scale_var * 1.15)
@@ -627,14 +738,14 @@ static func build_vegetation_data_spherical(
 			# Keep landmark turnaround plazas clear; place ruin pillars near Step Pyramid perimeter
 			var near_lmark_clear: bool = false
 			var near_pyramid_rim: bool = false
-			for poi in BiomeManagerClass.PLANET_LANDMARKS:
-				var p_dir: Vector3 = (poi["dir"] as Vector3).normalized()
+			for poi_c in chunk_lmarks:
+				var p_dir: Vector3 = poi_c["dir"]
 				var ang: float = sphere_dir.angle_to(p_dir)
-				var clear_ang: float = float(poi["radius_rad"]) + 0.006
+				var clear_ang: float = float(poi_c["clear_ang"])
 				if ang < clear_ang:
 					near_lmark_clear = true
 					break
-				if "Pyramid" in poi["name"] and ang < clear_ang + 0.008 and ang >= clear_ang:
+				if bool(poi_c["is_pyramid"]) and ang < clear_ang + 0.008 and ang >= clear_ang:
 					near_pyramid_rim = true
 			if near_lmark_clear:
 				continue
@@ -645,7 +756,7 @@ static func build_vegetation_data_spherical(
 			var settlement_park_sd: float = 0.0
 			var settlement_biome: int = -1
 			var in_settlement_outskirt: bool = false
-			for sc in biome_mgr.settlement_clusters:
+			for sc in chunk_settlements:
 				var sc_dir: Vector3 = sc["dir"]
 				if sphere_dir.dot(sc_dir) >= float(sc["min_dot"]):
 					var clear_ang_s: float = float(sc["clear_radius_m"]) / BiomeManagerClass.PLANET_RADIUS
@@ -671,17 +782,43 @@ static func build_vegetation_data_spherical(
 							in_settlement_outskirt = true
 			if in_settlement_blocked:
 				continue
-			var rn = biome_mgr.get("road_network") if ("road_network" in biome_mgr) else null
-			if not in_settlement_park and rn != null and rn.has_method("query_road_at_dir"):
-				var rinfo: Dictionary = rn.query_road_at_dir(sphere_dir, 2.2)
-				if bool(rinfo.get("on_road", false)):
-					continue
+			var in_looter_camp: bool = false
+			for cp in chunk_camps:
+				var cp_dir: Vector3 = cp["dir"]
+				if sphere_dir.dot(cp_dir) >= float(cp.get("min_dot", 0.99)):
+					if sphere_dir.angle_to(cp_dir) * BiomeManagerClass.PLANET_RADIUS < float(cp.get("clear_radius_m", 24.0)) - 2.5:
+						in_looter_camp = true
+						break
+			if in_looter_camp:
+				continue
+			if not in_settlement_park:
+				if has_chunk_road_list:
+					if not chunk_road_segs.is_empty():
+						var pt_s: Vector3 = sphere_dir * BiomeManagerClass.PLANET_RADIUS
+						var on_r: bool = false
+						for rseg in chunk_road_segs:
+							var rp0: Vector3 = (rseg["p0_dir"] as Vector3) * BiomeManagerClass.PLANET_RADIUS
+							var rp1: Vector3 = (rseg["p1_dir"] as Vector3) * BiomeManagerClass.PLANET_RADIUS
+							var rsv: Vector3 = rp1 - rp0
+							var rlen_sq: float = maxf(rsv.length_squared(), 1e-4)
+							var rt: float = clampf((pt_s - rp0).dot(rsv) / rlen_sq, 0.0, 1.0)
+							var r_dm: float = pt_s.distance_to(rp0 + rsv * rt)
+							if (r_dm - float(rseg["half_width"])) <= 2.2:
+								on_r = true
+								break
+						if on_r:
+							continue
+				elif rn != null and rn.has_method("query_road_at_dir"):
+					var rinfo: Dictionary = rn.query_road_at_dir(sphere_dir, 2.2)
+					if bool(rinfo.get("on_road", false)):
+						continue
 
 			if near_pyramid_rim and slope > 0.88 and fmod(cell_hash * 71.0, 1.0) > 0.72:
 				var r_roll: float = fmod(cell_hash * 19.0, 1.0)
 				if r_roll < 0.28:
-					ruin_stone_arches.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.25))
-					rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.6 * scale_var})
+					var rim_arch_xf: Transform3D = _make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.25)
+					ruin_stone_arches.append(rim_arch_xf)
+					rock_colliders.append({"arch": true, "xf": rim_arch_xf, "pos": pos, "dir": sphere_dir, "radius": 1.6 * scale_var, "scale": scale_var})
 				elif r_roll < 0.64:
 					ruin_obelisks.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.15))
 				else:
@@ -689,9 +826,9 @@ static func build_vegetation_data_spherical(
 				_record_slot_growth(slot_meta, slot_idx, gx, gy, pos, mm_keys, mm_dict, prev_mm_counts, grass_transforms, prev_grass_n, tree_colliders, prev_tcol_n, rock_colliders, prev_rcol_n)
 				continue
 
-			var weights: Dictionary = biome_mgr.get_biome_weights_3d(sphere_dir, elev)
-			var river_f: float = biome_mgr.get_river_factor_3d(sphere_dir)
-			var moist: float = biome_mgr.get_moisture_3d(sphere_dir)
+			var weights: Dictionary = cached_sv["weights"] if not cached_sv.is_empty() else biome_mgr.get_biome_weights_3d(sphere_dir, elev)
+			var river_f: float = float(cached_sv["river_factor"]) if not cached_sv.is_empty() else biome_mgr.get_river_factor_3d(sphere_dir)
+			var moist: float = float(cached_sv["moisture"]) if not cached_sv.is_empty() else biome_mgr.get_moisture_3d(sphere_dir)
 			var clus: float = c_noise.get_noise_3dv(pos) * 0.5 + 0.5 # [0..1] grove/meadow clustering
 			var sub_rand: float = fmod(cell_hash * 41.0, 1.0)
 			var slot_roll: float = fmod(cell_hash * 13.7, 1.0)
@@ -743,7 +880,7 @@ static func build_vegetation_data_spherical(
 					mushrooms, moss_rocks, coastal_cliffs, fallen_logs, tree_stumps)
 			else:
 				_spawn_foothills_slot(cell_hash, slot_roll, sub_rand, clus, slope, moist, is_shoreline,
-					sphere_dir, norm, pos, rot_y, scale_var, tree_colliders, rock_colliders,
+					sphere_dir, norm, pos, rot_y, scale_var, biome_mgr, tree_colliders, rock_colliders,
 					savanna_plateaus, autumn_oaks, birches, palms_bend, desert_cacti, cactus_clusters, succulents, thornbushes,
 					canyon_rocks, desert_boulders, desert_spires, coastal_cliffs, flower_meadows, ruin_stone_arches,
 					camp_tents, camp_fences, campfires)
@@ -1079,7 +1216,7 @@ static func _spawn_glacier_slot(
 static func _spawn_foothills_slot(
 	cell_hash: float, slot_roll: float, sub_rand: float, clus: float, slope: float, moist: float,
 	is_shoreline: bool,
-	sphere_dir: Vector3, norm: Vector3, pos: Vector3, rot_y: float, scale_var: float,
+	sphere_dir: Vector3, norm: Vector3, pos: Vector3, rot_y: float, scale_var: float, biome_mgr: BiomeManagerClass,
 	tree_colliders: Array, rock_colliders: Array,
 	savanna_plateaus: Array[Transform3D], autumn_oaks: Array[Transform3D], birches: Array[Transform3D],
 	palms_bend: Array[Transform3D], desert_cacti: Array[Transform3D], cactus_clusters: Array[Transform3D], succulents: Array[Transform3D],
@@ -1109,13 +1246,18 @@ static func _spawn_foothills_slot(
 	# Occasional explorer bivouac or weathered ruin arch on flat scenic overlook
 	if slope > 0.95 and fmod(cell_hash * 97.3, 1.0) > 0.985:
 		if sub_rand < 0.32:
-			ruin_stone_arches.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.25))
-			rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.6 * scale_var})
+			var fh_arch_xf: Transform3D = _make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.25)
+			ruin_stone_arches.append(fh_arch_xf)
+			rock_colliders.append({"arch": true, "xf": fh_arch_xf, "pos": pos, "dir": sphere_dir, "radius": 1.6 * scale_var, "scale": scale_var})
 			return
 		camp_tents.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, 1.0, 1.0, 0.08))
 		var tangent: Vector3 = _align_basis_to(sphere_dir, rot_y).x * 2.6
-		campfires.append(_make_rock_transform(sphere_dir, norm, pos + tangent, rot_y, 1.0, 1.0, 0.05))
-		camp_fences.append(_make_rock_transform(sphere_dir, norm, pos - tangent * 1.1, rot_y + 0.5, 1.0, 1.0, 0.05))
+		var cf_dir: Vector3 = (pos + tangent).normalized()
+		var cf_pos: Vector3 = cf_dir * (BiomeManagerClass.PLANET_RADIUS + biome_mgr.get_height_3d(cf_dir))
+		var fn_dir: Vector3 = (pos - tangent * 1.1).normalized()
+		var fn_pos: Vector3 = fn_dir * (BiomeManagerClass.PLANET_RADIUS + biome_mgr.get_height_3d(fn_dir))
+		campfires.append(_make_rock_transform(cf_dir, norm, cf_pos, rot_y, 1.0, 1.0, 0.06))
+		camp_fences.append(_make_rock_transform(fn_dir, norm, fn_pos, rot_y + 0.5, 1.0, 1.0, 0.12))
 		return
 
 	if is_shoreline:
@@ -1235,12 +1377,22 @@ func apply_vegetation_data(data: Dictionary, _biome_mgr: BiomeManagerClass = nul
 		for tc in tree_cols:
 			_add_tree_collider(tc["pos"], tc.get("dir", tc["pos"].normalized()), tc["radius"], tc["height"], int(tc.get("slot", -1)))
 		var rock_cols: Array = data.get("rock_colliders", [])
+		var newly_created_arch_cb: bool = false
 		for rc in rock_cols:
-			_add_rock_collider(rc["pos"], rc.get("dir", rc["pos"].normalized()), rc["radius"], int(rc.get("slot", -1)))
+			if bool(rc.get("arch", false)):
+				if not arch_collision_body:
+					arch_collision_body = StaticBody3D.new()
+					arch_collision_body.name = "ArchColliders"
+					newly_created_arch_cb = true
+				_add_arch_collider(rc["xf"], int(rc.get("slot", -1)))
+			else:
+				_add_rock_collider(rc["pos"], rc.get("dir", rc["pos"].normalized()), rc["radius"], int(rc.get("slot", -1)))
+		if newly_created_arch_cb and is_instance_valid(arch_collision_body):
+			add_child(arch_collision_body)
 		if newly_created_cb:
 			add_child(collision_body)
 
-	_slot_meta = data.get("slot_meta", {}).duplicate(true)
+	_slot_meta = data.get("slot_meta", {}).duplicate(false)
 
 	var mm_dict: Dictionary = data.get("multimeshes", {})
 	for key in mm_dict.keys():
@@ -1267,6 +1419,30 @@ func apply_vegetation_data(data: Dictionary, _biome_mgr: BiomeManagerClass = nul
 			typed_gcolors.append(gc)
 		grass_mmi = _build_multimesh_with_colors(mesh_grass_clump, typed_gxforms, typed_gcolors, 95.0)
 
+static func _get_landmark_trimesh_specs(path: String, root_inst: Node3D) -> Array:
+	if _landmark_shape_cache.has(path):
+		return _landmark_shape_cache[path]
+	var specs: Array = []
+	var stack: Array[Node] = [root_inst]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		for ch in cur.get_children():
+			stack.append(ch)
+		if cur is MeshInstance3D:
+			var mi := cur as MeshInstance3D
+			if mi.mesh != null:
+				var tri_shape: Shape3D = mi.mesh.create_trimesh_shape()
+				if tri_shape != null:
+					var rel_xf := Transform3D.IDENTITY
+					var p_cur: Node = mi
+					while p_cur != null and p_cur != root_inst:
+						if p_cur is Node3D:
+							rel_xf = (p_cur as Node3D).transform * rel_xf
+						p_cur = p_cur.get_parent()
+					specs.append({"xf": rel_xf, "shape": tri_shape})
+	_landmark_shape_cache[path] = specs
+	return specs
+
 func _instantiate_landmark(lmark_data: Dictionary) -> void:
 	var path: String = lmark_data.get("path", "")
 	if path == "":
@@ -1287,21 +1463,30 @@ func _instantiate_landmark(lmark_data: Dictionary) -> void:
 	if "crashed_plane" in path:
 		pos += p_dir * 0.58
 
-	inst.transform = Transform3D(l_basis, pos)
+	var l_world_xf := Transform3D(l_basis, pos)
+	inst.transform = l_world_xf
 	add_child(inst)
 	landmark_instances.append(inst)
 
-	var col_rad: float = lmark_data.get("col_rad", 3.0)
-	var col_h: float = lmark_data.get("col_h", 6.0)
 	var l_body := StaticBody3D.new()
 	l_body.name = "LandmarkCollider"
-	var c_shape := CollisionShape3D.new()
-	var cyl := CylinderShape3D.new()
-	cyl.radius = col_rad
-	cyl.height = col_h
-	c_shape.shape = cyl
-	c_shape.transform = Transform3D(l_basis, pos + p_dir * (col_h * 0.5))
-	l_body.add_child(c_shape)
+	var tri_specs: Array = _get_landmark_trimesh_specs(path, inst)
+	if not tri_specs.is_empty():
+		for spec in tri_specs:
+			var c_shape := CollisionShape3D.new()
+			c_shape.shape = spec["shape"]
+			c_shape.transform = l_world_xf * (spec["xf"] as Transform3D)
+			l_body.add_child(c_shape)
+	else:
+		var col_rad: float = lmark_data.get("col_rad", 3.0)
+		var col_h: float = lmark_data.get("col_h", 6.0)
+		var c_shape := CollisionShape3D.new()
+		var cyl := CylinderShape3D.new()
+		cyl.radius = col_rad
+		cyl.height = col_h
+		c_shape.shape = cyl
+		c_shape.transform = Transform3D(l_basis, pos + p_dir * (col_h * 0.5))
+		l_body.add_child(c_shape)
 	add_child(l_body)
 	landmark_instances.append(l_body)
 
@@ -1323,6 +1508,7 @@ func _build_multimesh(mesh: Mesh, transforms: Array[Transform3D], cull_distance:
 	mmi.visibility_range_end = cull_distance
 	mmi.visibility_range_end_margin = 12.0
 	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	mmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(mmi)
 	multimesh_instances.append(mmi)
 	return mmi
@@ -1348,6 +1534,7 @@ func _build_multimesh_with_colors(mesh: Mesh, transforms: Array[Transform3D], co
 	mmi.visibility_range_end = cull_distance
 	mmi.visibility_range_end_margin = 10.0
 	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	mmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(mmi)
 	multimesh_instances.append(mmi)
 	return mmi
@@ -1367,6 +1554,31 @@ func _add_tree_collider(pos: Vector3, sphere_dir: Vector3, radius: float, height
 			_slot_colliders[slot_idx] = []
 		_slot_colliders[slot_idx].append(col)
 		_shape_id_to_slot[col.get_instance_id()] = slot_idx
+
+func _add_arch_collider(arch_xf: Transform3D, slot_idx: int = -1) -> void:
+	if not arch_collision_body:
+		return
+	for sz_sign in [-1.0, 1.0]:
+		var pcol := CollisionShape3D.new()
+		var pbx := BoxShape3D.new()
+		pbx.size = Vector3(1.65, 5.40, 1.60)
+		pcol.shape = pbx
+		pcol.transform = arch_xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 2.70, sz_sign * 2.62))
+		arch_collision_body.add_child(pcol)
+		if slot_idx >= 0:
+			if not _slot_colliders.has(slot_idx):
+				_slot_colliders[slot_idx] = []
+			_slot_colliders[slot_idx].append(pcol)
+			_shape_id_to_slot[pcol.get_instance_id()] = slot_idx
+	var top_col := CollisionShape3D.new()
+	var top_bx := BoxShape3D.new()
+	top_bx.size = Vector3(1.70, 1.40, 6.80)
+	top_col.shape = top_bx
+	top_col.transform = arch_xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 6.75, 0.0))
+	arch_collision_body.add_child(top_col)
+	if slot_idx >= 0:
+		_slot_colliders[slot_idx].append(top_col)
+		_shape_id_to_slot[top_col.get_instance_id()] = slot_idx
 
 func _add_rock_collider(pos: Vector3, sphere_dir: Vector3, radius: float, slot_idx: int = -1) -> void:
 	if not collision_body:

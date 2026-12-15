@@ -90,6 +90,7 @@ var biome_mgr_ref: RefCounted = null
 var target_node: Node3D = null
 var vehicle_target: Node3D = null
 var audio_mgr_ref: Node = null
+var npc_mgr_ref: Node = null
 
 var ai_state: AIState = AIState.IDLE
 var _siege_cooldown: float = 0.0
@@ -113,6 +114,7 @@ var _attack_clip_duration: float = 1.1
 var _attack_hit_applied: bool = false
 var _attack_index: int = 0
 var _groan_timer: float = 3.0
+var _stun_cooldown: float = 0.0
 
 var visual_root: Node3D = null
 var model_instance: Node3D = null
@@ -120,6 +122,13 @@ var anim_player: AnimationPlayer = null
 var skeleton: Skeleton3D = null
 var collision_shape: CollisionShape3D = null
 var _built_variant: int = -1
+var _target_resolve_timer: float = 0.0
+var _cached_target: Node3D = null
+var _siege_ray_timer: float = 0.0
+var _ground_query_timer: float = 0.0
+var _cached_ground_pos: Vector3 = Vector3(999999, 999999, 999999)
+var _cached_ground_h: float = 0.0
+var _dead_settled: bool = false
 
 static var _scene_cache: Dictionary = {}
 
@@ -133,6 +142,9 @@ static func preload_variant_models() -> void:
 		var path: String = VARIANT_CONFIGS[v_key]["model_path"]
 		if not _scene_cache.has(path) and ResourceLoader.exists(path):
 			_scene_cache[path] = load(path)
+
+static func release_cached_resources() -> void:
+	_scene_cache.clear()
 
 func setup_variant(v: ZombieVariant) -> void:
 	variant = v
@@ -151,6 +163,51 @@ func _ready() -> void:
 	_apply_variant_config()
 	_wander_timer = randf_range(0.6, 2.8)
 	_groan_timer = randf_range(2.5, 8.0)
+	_target_resolve_timer = 0.0
+
+func reset_for_pool_spawn(v: ZombieVariant, world_pos: Vector3, face_dir: Vector3) -> void:
+	variant = v
+	ai_paused = false
+	_dead_settled = false
+	_cached_target = null
+	_target_resolve_timer = 0.0
+	_siege_cooldown = 0.0
+	_siege_ray_timer = 0.0
+	_los_check_timer = 0.0
+	_cached_los_clear = true
+	_stun_cooldown = 0.0
+	_attack_hit_applied = false
+	_cached_ground_pos = Vector3(999999, 999999, 999999)
+	_ground_query_timer = 0.0
+	velocity = Vector3.ZERO
+	if _built_variant != int(v):
+		_apply_variant_config()
+	else:
+		var cfg: Dictionary = VARIANT_CONFIGS[variant]
+		max_health = float(cfg["max_health"])
+		health = max_health
+		ai_state = AIState.IDLE
+		dead_elapsed = 0.0
+		_state_timer = 0.0
+		_attack_cooldown_timer = 0.0
+		if collision_shape:
+			collision_shape.disabled = false
+		_play_animation("Idle", 0.0, 1.0, true)
+	var surf_dir: Vector3 = world_pos.normalized() if world_pos.length_squared() > 1.0 else Vector3.UP
+	global_position = world_pos
+	spawn_anchor_dir = surf_dir
+	align_to_surface_normal(surf_dir, face_dir)
+	visible = true
+	set_physics_process(true)
+
+func deactivate_to_pool() -> void:
+	_cached_target = null
+	ai_state = AIState.DEAD
+	velocity = Vector3.ZERO
+	if collision_shape:
+		collision_shape.disabled = true
+	visible = false
+	set_physics_process(false)
 
 func _apply_variant_config() -> void:
 	var cfg: Dictionary = VARIANT_CONFIGS[variant]
@@ -205,6 +262,8 @@ func _ensure_visual_model(model_path: String) -> void:
 		for c in model_instance.find_children("*", "MeshInstance3D", true, false):
 			var mi := c as MeshInstance3D
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			mi.visibility_range_end = 155.0
+			mi.visibility_range_end_margin = 10.0
 	else:
 		anim_player = null
 		skeleton = null
@@ -265,7 +324,10 @@ func apply_hit(damage: float, knockback_impulse: Vector3, _is_vehicle_hit: bool 
 	velocity += knockback_impulse
 	if health <= 0.0:
 		_enter_dead_state()
-	else:
+	elif _is_vehicle_hit or damage >= 48.0 or (_stun_cooldown <= 0.0 and (ai_state != AIState.ATTACK or damage >= 34.0)):
+		_stun_cooldown = 1.8
+		if not _attack_hit_applied:
+			_attack_cooldown_timer = minf(_attack_cooldown_timer, 0.65)
 		ai_state = AIState.HIT_STUN
 		_state_timer = 0.0
 		_attack_hit_applied = true
@@ -322,6 +384,15 @@ func _physics_process(delta: float) -> void:
 
 	_state_timer += delta
 	_attack_cooldown_timer = maxf(0.0, _attack_cooldown_timer - delta)
+	_stun_cooldown = maxf(0.0, _stun_cooldown - delta)
+	_target_resolve_timer = maxf(0.0, _target_resolve_timer - delta)
+	_siege_ray_timer = maxf(0.0, _siege_ray_timer - delta)
+	_ground_query_timer = maxf(0.0, _ground_query_timer - delta)
+
+	if ai_state == AIState.DEAD:
+		dead_elapsed += delta
+		if _dead_settled:
+			return
 
 	var planet_r: float = BiomeManagerClass.PLANET_RADIUS
 	var water_r: float = planet_r + BiomeManagerClass.WATER_LEVEL
@@ -333,7 +404,11 @@ func _physics_process(delta: float) -> void:
 		if "WATER_LEVEL" in biome_mgr_ref:
 			water_r = planet_r + biome_mgr_ref.WATER_LEVEL
 		if biome_mgr_ref.has_method("get_height_3d"):
-			ground_r = planet_r + biome_mgr_ref.get_height_3d(planet_up)
+			if _ground_query_timer <= 0.0 or pos.distance_squared_to(_cached_ground_pos) > 0.64:
+				_cached_ground_pos = pos
+				_cached_ground_h = biome_mgr_ref.get_height_3d(planet_up)
+				_ground_query_timer = 0.25
+			ground_r = planet_r + _cached_ground_h
 			has_terrain_query = true
 
 	var v_radial: float = velocity.dot(planet_up)
@@ -342,7 +417,10 @@ func _physics_process(delta: float) -> void:
 	var on_ground: bool = is_on_floor() or (has_terrain_query and cur_r <= ground_r + 0.25 and v_radial <= 0.3)
 
 	if ai_state == AIState.DEAD:
-		dead_elapsed += delta
+		if dead_elapsed > 0.35 and on_ground and v_tang.length_squared() < 0.04:
+			velocity = Vector3.ZERO
+			_dead_settled = true
+			return
 		v_tang = v_tang.move_toward(Vector3.ZERO, ground_decel * delta)
 		if on_ground:
 			v_radial = minf(v_radial, -1.2)
@@ -362,7 +440,10 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var cfg: Dictionary = VARIANT_CONFIGS[variant]
-	var active_target: Node3D = _resolve_active_target()
+	if _target_resolve_timer <= 0.0 or (_cached_target != null and not is_instance_valid(_cached_target)):
+		_target_resolve_timer = randf_range(0.16, 0.24)
+		_cached_target = _resolve_active_target()
+	var active_target: Node3D = _cached_target
 	if _siege_cooldown > 0.0:
 		_siege_cooldown = maxf(0.0, _siege_cooldown - delta)
 	if _los_check_timer > 0.0:
@@ -507,7 +588,8 @@ func _check_barricade_siege(_delta: float, cfg: Dictionary) -> void:
 				hit_point = col.get_position()
 				break
 
-	if target_mod == null:
+	if target_mod == null and _siege_ray_timer <= 0.0:
+		_siege_ray_timer = 0.25
 		var space := get_world_3d().direct_space_state
 		if space != null:
 			var up_n: Vector3 = global_position.normalized()
@@ -569,16 +651,37 @@ func _is_target_hidden_behind_walls(target: Node3D) -> bool:
 	return not _cached_los_clear
 
 func _resolve_active_target() -> Node3D:
-	if target_node and is_instance_valid(target_node):
-		if target_node.get("is_active_on_foot") == true:
-			if (ai_state == AIState.IDLE or ai_state == AIState.WANDER) and _is_target_hidden_behind_walls(target_node):
-				return null
-			return target_node
-	if vehicle_target and is_instance_valid(vehicle_target):
-		return vehicle_target
-	if target_node and is_instance_valid(target_node):
-		return target_node
-	return null
+	var best: Node3D = null
+	var best_dist: float = INF
+	var pos: Vector3 = global_position
+
+	if target_node and is_instance_valid(target_node) and target_node.get("is_active_on_foot") == true:
+		var hidden_p: bool = (ai_state == AIState.IDLE or ai_state == AIState.WANDER) and _is_target_hidden_behind_walls(target_node)
+		if not hidden_p:
+			var p_hp: float = float(target_node.get("current_health")) if "current_health" in target_node else 100.0
+			if p_hp > 0.0:
+				best = target_node
+				best_dist = pos.distance_to(target_node.global_position)
+	elif vehicle_target and is_instance_valid(vehicle_target):
+		best = vehicle_target
+		best_dist = pos.distance_to(vehicle_target.global_position)
+	elif target_node and is_instance_valid(target_node):
+		best = target_node
+		best_dist = pos.distance_to(target_node.global_position)
+
+	if npc_mgr_ref and is_instance_valid(npc_mgr_ref) and "npcs" in npc_mgr_ref:
+		var best_sq: float = minf(best_dist, lose_interest_radius)
+		best_sq *= best_sq
+		for npc in npc_mgr_ref.npcs:
+			if not is_instance_valid(npc) or not npc.is_alive():
+				continue
+			var d_sq: float = pos.distance_squared_to(npc.global_position)
+			if d_sq <= best_sq:
+				best_sq = d_sq
+				best_dist = sqrt(d_sq)
+				best = npc
+
+	return best
 
 func _deliver_melee_hit(target: Node3D, dmg: float, dir_to_target: Vector3) -> void:
 	attack_hit.emit(target, dmg)
@@ -641,7 +744,13 @@ func _clamp_to_terrain(planet_r: float, has_terrain_query: bool) -> void:
 		return
 	var post_pos: Vector3 = global_position
 	var post_up: Vector3 = post_pos.normalized() if post_pos.length_squared() > 1.0 else Vector3.UP
-	var post_ground_r: float = planet_r + biome_mgr_ref.get_height_3d(post_up)
+	var post_h: float = _cached_ground_h
+	if post_pos.distance_squared_to(_cached_ground_pos) > 0.0625:
+		_cached_ground_pos = post_pos
+		post_h = biome_mgr_ref.get_height_3d(post_up)
+		_cached_ground_h = post_h
+		_ground_query_timer = 0.25
+	var post_ground_r: float = planet_r + post_h
 	if post_pos.length() < post_ground_r:
 		global_position = post_up * post_ground_r
 		var rad_v: float = velocity.dot(post_up)

@@ -16,3 +16,9 @@ All standalone external 3D models fetched from Sketchfab in this project are fre
 | `shard_wood_plank.glb` | Pile of Planks (Free/GameReady) | (see `_downloaded_debris.json`) | `025e9f1cb3bd4256ba7570aa991be29b` | CC Attribution | https://sketchfab.com/3d-models/pile-of-planks-freegameready-025e9f1cb3bd4256ba7570aa991be29b |
 
 For pre-existing biome landmarks, settlement buildings (`buildings_sketchfab/`), and baseline street props (`prop_street_lamp.glb`, `prop_bench.glb`, `prop_crates.glb`, `prop_barrels.glb`, `prop_market_stall.glb`, `prop_barrier.glb`), see [SKETCHFAB_ASSETS_REPORT.md](SKETCHFAB_ASSETS_REPORT.md) and `scratch/sketchfab_settlement_raw/_downloaded_settlement_props.json`.
+
+## Safe-House Living Props, Looter Camps & Humanoid NPCs (CC-BY 4.0)
+
+- **Safe-House Living & Fortification Props (`assets/models/base_building/`)**: see [`assets/models/base_building/ATTRIBUTION.md`](assets/models/base_building/ATTRIBUTION.md)
+- **Biome Looter Camp Structures (`assets/models/camps/`)**: see [`assets/models/camps/ATTRIBUTION.md`](assets/models/camps/ATTRIBUTION.md)
+- **Humanoid NPCs & Mixamo Animations (`assets/models/npcs/`)**: see [`assets/models/npcs/ATTRIBUTION.md`](assets/models/npcs/ATTRIBUTION.md)

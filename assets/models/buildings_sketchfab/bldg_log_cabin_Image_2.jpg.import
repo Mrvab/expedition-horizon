@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://40xuuca3luof"
-path="res://.godot/imported/bldg_log_cabin_Image_2.jpg-e585e113535379068770fd1551d53dec.ctex"
+path.s3tc="res://.godot/imported/bldg_log_cabin_Image_2.jpg-e585e113535379068770fd1551d53dec.s3tc.ctex"
+path.etc2="res://.godot/imported/bldg_log_cabin_Image_2.jpg-e585e113535379068770fd1551d53dec.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "4358ed909194d6fc249c5f3c2d7bd76a"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/buildings_sketchfab/bldg_log_cabin_Image_2.jpg"
-dest_files=["res://.godot/imported/bldg_log_cabin_Image_2.jpg-e585e113535379068770fd1551d53dec.ctex"]
+dest_files=["res://.godot/imported/bldg_log_cabin_Image_2.jpg-e585e113535379068770fd1551d53dec.s3tc.ctex", "res://.godot/imported/bldg_log_cabin_Image_2.jpg-e585e113535379068770fd1551d53dec.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

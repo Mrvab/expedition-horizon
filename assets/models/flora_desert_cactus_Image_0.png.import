@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c7n1n5euweqns"
-path="res://.godot/imported/flora_desert_cactus_Image_0.png-6e039d74d4d23df407f41c8e8c61939b.ctex"
+path.s3tc="res://.godot/imported/flora_desert_cactus_Image_0.png-6e039d74d4d23df407f41c8e8c61939b.s3tc.ctex"
+path.etc2="res://.godot/imported/flora_desert_cactus_Image_0.png-6e039d74d4d23df407f41c8e8c61939b.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "c2fe5a01c83e83a8aa0af1be32089ce0"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/flora_desert_cactus_Image_0.png"
-dest_files=["res://.godot/imported/flora_desert_cactus_Image_0.png-6e039d74d4d23df407f41c8e8c61939b.ctex"]
+dest_files=["res://.godot/imported/flora_desert_cactus_Image_0.png-6e039d74d4d23df407f41c8e8c61939b.s3tc.ctex", "res://.godot/imported/flora_desert_cactus_Image_0.png-6e039d74d4d23df407f41c8e8c61939b.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

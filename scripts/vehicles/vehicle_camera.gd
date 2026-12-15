@@ -77,7 +77,7 @@ func _ready() -> void:
 	camera.current = true
 	camera.fov = base_fov
 	camera.near = 0.08
-	camera.far = 6500.0
+	camera.far = 2600.0
 	add_child(camera)
 
 	set_as_top_level(true)
@@ -548,10 +548,12 @@ func _process_character_camera(delta: float) -> void:
 				desired_cam_pos = pivot - view_dir * safe_dist
 
 	# Prevent terrain clipping
-	var ground_r: float = _get_terrain_ground_height(desired_cam_pos.x, desired_cam_pos.z)
+	var ground_r: float
 	if _biome_manager_ref and _biome_manager_ref.has_method("get_height_3d"):
 		var pr: float = _biome_manager_ref.PLANET_RADIUS if "PLANET_RADIUS" in _biome_manager_ref else 3000.0
 		ground_r = pr + _biome_manager_ref.get_height_3d(desired_cam_pos.normalized())
+	else:
+		ground_r = _get_terrain_ground_height(desired_cam_pos.x, desired_cam_pos.z)
 	if desired_cam_pos.length() < ground_r + 0.65:
 		desired_cam_pos = desired_cam_pos.normalized() * (ground_r + 0.65)
 

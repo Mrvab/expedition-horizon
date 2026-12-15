@@ -120,11 +120,57 @@ func _test_t1_all_20_glbs_walkability() -> void:
 			var not_fallen: bool = (player.global_position.y >= origin_center.y - 0.5)
 			move_ok = (moved_max >= 0.05) and not_fallen
 
-		if col_ok and ops.size() >= 1 and move_ok:
+		# Walk PlayerCharacter from OUTSIDE to INSIDE through every 'door' opening socket
+		var doors_ok: bool = true
+		var door_total: int = 0
+		var door_passed: int = 0
+		if col_ok and not pts.is_empty():
+			var porch_pad := StaticBody3D.new()
+			var porch_col := CollisionShape3D.new()
+			var porch_box := BoxShape3D.new()
+			porch_box.size = Vector3(28.0, 0.4, 28.0)
+			porch_col.shape = porch_box
+			porch_pad.add_child(porch_col)
+			arena.add_child(porch_pad)
+			for op in ops:
+				if str(op.get("kind", "")) != "door":
+					continue
+				door_total += 1
+				var lp: Vector3 = op["local_pos"]
+				var dw: Vector3 = origin_center + lp
+				porch_pad.global_position = Vector3(origin_center.x, dw.y - 0.20, origin_center.z)
+				var yaw_rad: float = float(op.get("yaw", 0.0))
+				var axis_f: Vector3 = Vector3.BACK.rotated(Vector3.UP, yaw_rad).normalized()
+				var d_plus: float = (dw + axis_f * 1.4).distance_to(pts[0])
+				var d_minus: float = (dw - axis_f * 1.4).distance_to(pts[0])
+				var in_dir: Vector3 = axis_f if d_plus < d_minus else -axis_f
+				var start_out: Vector3 = dw - in_dir * 1.35 + Vector3(0.0, 0.06, 0.0)
+				player.global_position = start_out
+				player.velocity = Vector3.ZERO
+				await physics_frame
+				for _f in range(30):
+					player.move_with_step(in_dir * 4.2 + Vector3(0.0, -3.0, 0.0), 1.0 / 60.0, Vector3.UP, 0.36)
+					await physics_frame
+				var signed_prog: float = (player.global_position - dw).dot(in_dir)
+				var walked_y_ok: bool = player.global_position.y >= dw.y - 0.6
+				if signed_prog >= 0.55 and walked_y_ok:
+					door_passed += 1
+				else:
+					doors_ok = false
+					var col_info: String = ""
+					if player.get_slide_collision_count() > 0:
+						var kc := player.get_last_slide_collision()
+						col_info = " hit_rel=%s n=%s" % [str(kc.get_position() - dw), str(kc.get_normal())]
+					printerr("    Door blocked in %s op=%s prog=%.2fm (expected >= 0.55m) y=%.2f vs dw.y=%.2f%s" % [
+						str(sp["id"]), str(op.get("id", "")), signed_prog, player.global_position.y, dw.y, col_info
+					])
+			porch_pad.queue_free()
+
+		if col_ok and ops.size() >= 1 and move_ok and doors_ok and door_total >= 1:
 			walked_ok += 1
 		else:
-			printerr("    Building %s failed T1: col_ok=%s ops=%d pts=%d move_ok=%s" % [
-				str(sp["id"]), str(col_ok), ops.size(), pts.size(), str(move_ok)
+			printerr("    Building %s failed T1: col_ok=%s ops=%d pts=%d move_ok=%s doors=%d/%d" % [
+				str(sp["id"]), str(col_ok), ops.size(), pts.size(), str(move_ok), door_passed, door_total
 			])
 		b.queue_free()
 		await physics_frame
@@ -471,6 +517,17 @@ func _test_t3_through_t7_safehouse_gameplay_and_persistence() -> void:
 
 	env_root.queue_free()
 	await _step_frames(2)
+	EnterableBuildingClass.release_cached_resources()
+	SettlementManagerClass.release_cached_resources()
+	BuildableModuleClass.release_cached_resources()
+	ZombieCharacterClass.release_cached_resources()
+	preload("res://scripts/world/destructible_building.gd").release_cached_resources()
+	preload("res://scripts/world/settlement_layout.gd").release_cached_resources()
+	preload("res://scripts/world/terrain_chunk.gd").release_cached_resources()
+	preload("res://scripts/world/vegetation_spawner.gd").release_cached_resources()
+	preload("res://scripts/weapons/weapon_fx.gd").release_cached_resources()
+	preload("res://scripts/systems/destruction_fx_pool.gd").release_cached_resources()
+	preload("res://scripts/systems/destruction_noise_atlas.gd").release_cached_resources()
 
 class _MockStreamerProxy extends Node:
 	var settlement_manager = null

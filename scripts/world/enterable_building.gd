@@ -40,6 +40,20 @@ static var _rubble_loaded: bool = false
 static var _white_tex: ImageTexture = null
 static var _fallback_prewarm_mat: ShaderMaterial = null
 
+static func release_cached_resources() -> void:
+	_manifest_loaded = false
+	_manifest_data.clear()
+	_specs_by_id.clear()
+	_cached_scenes.clear()
+	_converted_meshes.clear()
+	_shader_mats_by_spec.clear()
+	_piece_trimesh_cache.clear()
+	_trimesh_cache.clear()
+	_rubble_scene = null
+	_rubble_loaded = false
+	_white_tex = null
+	_fallback_prewarm_mat = null
+
 var building_id: String = ""
 var cluster_id: String = ""
 var biome_type: int = 0
@@ -285,9 +299,13 @@ static func extract_piece_faces_from_refs(mesh_refs: Array, spec_dict: Dictionar
 					if pid == 0 and verts.size() > 2400 and area2_sq < 0.0016:
 						continue
 					if sc_det >= 0.0:
-						buckets[pid].append_array(PackedVector3Array([v0, v1, v2]))
+						buckets[pid].push_back(v0)
+						buckets[pid].push_back(v1)
+						buckets[pid].push_back(v2)
 					else:
-						buckets[pid].append_array(PackedVector3Array([v0, v2, v1]))
+						buckets[pid].push_back(v0)
+						buckets[pid].push_back(v2)
+						buckets[pid].push_back(v1)
 			else:
 				for k in range(0, verts.size() - 2, 3):
 					var pid_s: int = clampi(int(floor(uv2[k].x * 64.0 + 0.1)), 0, 47) if k < uv2.size() else 0
@@ -302,9 +320,13 @@ static func extract_piece_faces_from_refs(mesh_refs: Array, spec_dict: Dictionar
 					if pid_s == 0 and verts.size() > 2400 and s_area2_sq < 0.0016:
 						continue
 					if sc_det >= 0.0:
-						buckets[pid_s].append_array(PackedVector3Array([sv0, sv1, sv2]))
+						buckets[pid_s].push_back(sv0)
+						buckets[pid_s].push_back(sv1)
+						buckets[pid_s].push_back(sv2)
 					else:
-						buckets[pid_s].append_array(PackedVector3Array([sv0, sv2, sv1]))
+						buckets[pid_s].push_back(sv0)
+						buckets[pid_s].push_back(sv2)
+						buckets[pid_s].push_back(sv1)
 
 	var out: Dictionary = {}
 	for pid in range(48):
@@ -729,7 +751,6 @@ func _build_visuals_and_physics() -> void:
 		mi.transform = ve["xform"]
 		mi.visibility_range_end = 480.0
 		mi.visibility_range_end_margin = 20.0
-		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		if bool(ve["is_glass"]):
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_glass_meshes.append(mi)
@@ -1289,6 +1310,10 @@ func _spawn_rubble_ruins() -> void:
 		mound.rotation.y = rng.randf_range(0.0, TAU)
 		var sc: float = rng.randf_range(0.85, 1.30)
 		mound.scale = Vector3(sc, sc * rng.randf_range(0.75, 1.1), sc)
+		for mn in mound.find_children("*", "MeshInstance3D", true, false):
+			(mn as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if mound is MeshInstance3D:
+			(mound as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mound)
 		_rubble_nodes.append(mound)
 
@@ -1420,6 +1445,9 @@ func get_shelter_status() -> Dictionary:
 	}
 
 func is_point_inside_footprint(world_pos: Vector3, margin: float = 0.0) -> bool:
+	var max_r: float = footprint_radius + margin + 1.5
+	if global_position.distance_squared_to(world_pos) > max_r * max_r:
+		return false
 	var lp: Vector3 = global_transform.affine_inverse() * world_pos
 	return (
 		absf(lp.x) <= half_extents.x + margin
@@ -1430,6 +1458,9 @@ func is_point_inside_footprint(world_pos: Vector3, margin: float = 0.0) -> bool:
 
 func is_point_inside_interior(world_pos: Vector3, margin: float = 0.25) -> bool:
 	if is_collapsed:
+		return false
+	var max_r: float = footprint_radius + margin + 1.5
+	if global_position.distance_squared_to(world_pos) > max_r * max_r:
 		return false
 	var lp: Vector3 = global_transform.affine_inverse() * world_pos
 	return (

@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cw6xbaouw5d2x"
-path="res://.godot/imported/bush_jungle_Image_0.png-36dff5a2b55aa98d063d54aa80ab84ec.ctex"
+path.s3tc="res://.godot/imported/bush_jungle_Image_0.png-36dff5a2b55aa98d063d54aa80ab84ec.s3tc.ctex"
+path.etc2="res://.godot/imported/bush_jungle_Image_0.png-36dff5a2b55aa98d063d54aa80ab84ec.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "593413751ddcaf829c6b0050f7ead970"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/bush_jungle_Image_0.png"
-dest_files=["res://.godot/imported/bush_jungle_Image_0.png-36dff5a2b55aa98d063d54aa80ab84ec.ctex"]
+dest_files=["res://.godot/imported/bush_jungle_Image_0.png-36dff5a2b55aa98d063d54aa80ab84ec.s3tc.ctex", "res://.godot/imported/bush_jungle_Image_0.png-36dff5a2b55aa98d063d54aa80ab84ec.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

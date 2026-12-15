@@ -172,6 +172,68 @@ func _enter_tree() -> void:
 	if _channels_ready:
 		_start_continuous_loops()
 
+func _exit_tree() -> void:
+	var single_players: Array = [
+		turbo_player, road_roll_player, tire_surface_player, tire_skid_player,
+		brake_friction_player, brake_squeal_player, scrape_player, wind_player,
+		water_splash_player, radio_player,
+	]
+	for pool in [_engine_band_players, _weapon_sfx_pool, _sfx_pool_2d, _sfx_pool_3d, single_players]:
+		for p in pool:
+			if is_instance_valid(p):
+				p.stop()
+				p.stream = null
+	radio_playback = null
+	_engine_banks.clear()
+	_weapon_banks.clear()
+	_surface_tire_streams.clear()
+	_rpg_flight_stream = null
+	_explosion_streams.clear()
+	_reload_streams.clear()
+	_reload_shotgun_stream = null
+	_equip_streams.clear()
+	_melee_swing_streams.clear()
+	_melee_hit_streams.clear()
+	_impact_metal_streams.clear()
+	_impact_dirt_streams.clear()
+	_impact_flesh_streams.clear()
+	_turbo_boost_stream = null
+	_ignition_streams.clear()
+	_door_open_stream = null
+	_door_close_stream = null
+	_gear_shift_streams.clear()
+	_tire_squeal_stream = null
+	_tire_skid_stream = null
+	_road_asphalt_stream = null
+	_brake_squeal_stream = null
+	_brake_friction_stream = null
+	_handbrake_engage_stream = null
+	_brake_stop_bite_stream = null
+	_wind_rush_stream = null
+	_water_wade_stream = null
+	_water_splash_streams.clear()
+	_crash_light_streams.clear()
+	_crash_med_streams.clear()
+	_crash_heavy_streams.clear()
+	_metal_scrape_stream = null
+	_zombie_groan_streams.clear()
+	_zombie_groan_runner_streams.clear()
+	_zombie_attack_streams.clear()
+	_zombie_death_streams.clear()
+	_zombie_hit_streams.clear()
+	_step_grass_streams.clear()
+	_step_stone_streams.clear()
+	_step_mud_streams.clear()
+	_step_snow_streams.clear()
+	_step_water_streams.clear()
+	_jump_streams.clear()
+	_land_streams.clear()
+	_dash_streams.clear()
+	_slide_streams.clear()
+	_hurt_streams.clear()
+	_channels_ready = false
+	_banks_loaded = false
+
 func _load_ogg(rel_path: String, force_loop: bool = false) -> AudioStream:
 	var full_path: String = AUDIO_ROOT + rel_path
 	if not ResourceLoader.exists(full_path):
@@ -385,6 +447,16 @@ func set_vehicle_engine_profile(profile_key: String) -> void:
 
 func set_engine_muted(muted: bool) -> void:
 	engine_muted = muted
+	if radio_player:
+		if muted or current_station == RadioStation.OFF:
+			radio_player.volume_db = -80.0
+			if radio_player.playing:
+				radio_player.stop()
+		elif is_inside_tree():
+			radio_player.volume_db = -14.0
+			if not radio_player.playing:
+				radio_player.play()
+				radio_playback = radio_player.get_stream_playback() as AudioStreamGeneratorPlayback
 
 func get_rpg_flight_stream() -> AudioStream:
 	_load_banks()
@@ -480,7 +552,12 @@ func _smooth_channel(player: AudioStreamPlayer, linear_vol: float, pitch: float,
 	cur_gain = lerpf(cur_gain, target_gain, clampf(delta * rate, 0.24, 1.0))
 	_channel_gains[key] = cur_gain
 
-	player.volume_db = -80.0 if cur_gain < 0.001 else linear_to_db(cur_gain)
+	var is_silent: bool = (cur_gain < 0.001)
+	player.volume_db = -80.0 if is_silent else linear_to_db(cur_gain)
+	if is_silent:
+		if target_gain <= 0.0005 and player.playing:
+			player.stop()
+		return
 	player.pitch_scale = lerpf(player.pitch_scale, clampf(pitch, 0.45, 2.0), clampf(delta * 18.0, 0.16, 1.0))
 	if is_inside_tree() and cur_gain >= 0.004 and not player.playing:
 		player.play()
@@ -683,6 +760,24 @@ func play_weapon_fire_sfx(weapon_key: String, _world_pos: Vector3 = Vector3.ZERO
 		last_weapon_stream_path = stream.resource_path
 		_play_weapon_clip(stream, float(profile["db"]), pitch)
 
+func play_npc_weapon_fire_sfx(weapon_key: String, world_pos: Vector3) -> void:
+	_load_banks()
+	if weapon_key == "fire_axe":
+		var m_stream: AudioStream = _pick_random("npc_melee", _melee_swing_streams)
+		if m_stream:
+			_play_3d_clip(m_stream, world_pos, -5.0, randf_range(0.92, 1.08), 10.0, 45.0)
+		return
+	var profile: Dictionary = WEAPON_PITCH_PROFILES.get(weapon_key, {"center": 1.0, "jitter": 0.05, "db": -1.5})
+	var bank: Array = _weapon_banks.get(weapon_key, _weapon_banks.get("pistol_m1911", []))
+	var stream: AudioStream = null
+	for item in bank:
+		if item is AudioStream:
+			stream = item
+			break
+	if stream:
+		var p: float = float(profile["center"]) + randf_range(-float(profile["jitter"]), float(profile["jitter"]))
+		_play_3d_clip(stream, world_pos, float(profile["db"]) - 4.5, p, 14.0, 120.0)
+
 func play_explosion_sfx(world_pos: Vector3 = Vector3.ZERO) -> void:
 	_load_banks()
 	var stream: AudioStream = _pick_random("explosion", _explosion_streams)
@@ -815,6 +910,18 @@ func play_zombie_death_sfx(variant: int = 0, world_pos: Vector3 = Vector3.ZERO) 
 	if stream:
 		_play_3d_clip(stream, world_pos, -3.5, _zombie_variant_pitch(variant), 10.0, 65.0)
 
+func play_npc_hit_sfx(world_pos: Vector3 = Vector3.ZERO) -> void:
+	_load_banks()
+	var stream: AudioStream = _pick_random("imp_flesh", _impact_flesh_streams)
+	if stream:
+		_play_3d_clip(stream, world_pos, -4.5, randf_range(0.92, 1.08), 9.0, 50.0)
+
+func play_npc_death_sfx(world_pos: Vector3 = Vector3.ZERO) -> void:
+	_load_banks()
+	var stream: AudioStream = _pick_random("hurt", _hurt_streams)
+	if stream:
+		_play_3d_clip(stream, world_pos, -3.5, randf_range(0.86, 1.02), 11.0, 65.0)
+
 func play_vehicle_door_sfx(entering: bool) -> void:
 	_load_banks()
 	var stream: AudioStream = _door_open_stream if entering else _door_close_stream
@@ -861,7 +968,18 @@ func _get_buffer(count: int) -> PackedVector2Array:
 	return _reusable_buffer
 
 func _fill_radio_buffer(delta: float) -> void:
-	if not radio_playback or current_station == RadioStation.OFF:
+	if engine_muted or current_station == RadioStation.OFF:
+		if radio_player:
+			radio_player.volume_db = -80.0
+			if radio_player.playing:
+				radio_player.stop()
+		return
+	if radio_player and is_inside_tree():
+		radio_player.volume_db = -14.0
+		if not radio_player.playing:
+			radio_player.play()
+			radio_playback = radio_player.get_stream_playback() as AudioStreamGeneratorPlayback
+	if not radio_playback:
 		return
 	var to_fill: int = radio_playback.get_frames_available()
 	if to_fill <= 0:
@@ -910,6 +1028,16 @@ func _fill_radio_buffer(delta: float) -> void:
 func cycle_radio_station() -> String:
 	var next_idx: int = (int(current_station) + 1) % 4
 	current_station = next_idx as RadioStation
+	if radio_player:
+		if current_station == RadioStation.OFF or engine_muted:
+			radio_player.volume_db = -80.0
+			if radio_player.playing:
+				radio_player.stop()
+		elif is_inside_tree():
+			radio_player.volume_db = -14.0
+			if not radio_player.playing:
+				radio_player.play()
+				radio_playback = radio_player.get_stream_playback() as AudioStreamGeneratorPlayback
 	var name_str: String = STATION_NAMES[current_station]
 	radio_station_changed.emit(name_str)
 	return name_str

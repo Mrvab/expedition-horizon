@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://nbevfc8efiks"
-path="res://.godot/imported/flora_grass_tuft_Image_3.png-06af08a3d81979af084aaf744fe80242.ctex"
+path.s3tc="res://.godot/imported/flora_grass_tuft_Image_3.png-06af08a3d81979af084aaf744fe80242.s3tc.ctex"
+path.etc2="res://.godot/imported/flora_grass_tuft_Image_3.png-06af08a3d81979af084aaf744fe80242.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "a1b91e56a207acf89a9408e4f1161215"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/flora_grass_tuft_Image_3.png"
-dest_files=["res://.godot/imported/flora_grass_tuft_Image_3.png-06af08a3d81979af084aaf744fe80242.ctex"]
+dest_files=["res://.godot/imported/flora_grass_tuft_Image_3.png-06af08a3d81979af084aaf744fe80242.s3tc.ctex", "res://.godot/imported/flora_grass_tuft_Image_3.png-06af08a3d81979af084aaf744fe80242.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

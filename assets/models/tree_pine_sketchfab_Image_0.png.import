@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bwkf6wytklsle"
-path="res://.godot/imported/tree_pine_sketchfab_Image_0.png-56acdf380c9f97f86c5c631da6083695.ctex"
+path.s3tc="res://.godot/imported/tree_pine_sketchfab_Image_0.png-56acdf380c9f97f86c5c631da6083695.s3tc.ctex"
+path.etc2="res://.godot/imported/tree_pine_sketchfab_Image_0.png-56acdf380c9f97f86c5c631da6083695.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "9d917504eaded8f0f1ab7b6288c09c96"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/tree_pine_sketchfab_Image_0.png"
-dest_files=["res://.godot/imported/tree_pine_sketchfab_Image_0.png-56acdf380c9f97f86c5c631da6083695.ctex"]
+dest_files=["res://.godot/imported/tree_pine_sketchfab_Image_0.png-56acdf380c9f97f86c5c631da6083695.s3tc.ctex", "res://.godot/imported/tree_pine_sketchfab_Image_0.png-56acdf380c9f97f86c5c631da6083695.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

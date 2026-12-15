@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://3om4khtilpmt"
-path="res://.godot/imported/water_lily_Image_1.png-439109ab74cfa1203c3dcbb84f930782.ctex"
+path.s3tc="res://.godot/imported/water_lily_Image_1.png-439109ab74cfa1203c3dcbb84f930782.s3tc.ctex"
+path.etc2="res://.godot/imported/water_lily_Image_1.png-439109ab74cfa1203c3dcbb84f930782.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "b642894f28a72b27c35e2e15dd976f46"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/water_lily_Image_1.png"
-dest_files=["res://.godot/imported/water_lily_Image_1.png-439109ab74cfa1203c3dcbb84f930782.ctex"]
+dest_files=["res://.godot/imported/water_lily_Image_1.png-439109ab74cfa1203c3dcbb84f930782.s3tc.ctex", "res://.godot/imported/water_lily_Image_1.png-439109ab74cfa1203c3dcbb84f930782.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

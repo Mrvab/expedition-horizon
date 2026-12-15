@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dua587k58dg6y"
-path="res://.godot/imported/camp_fence_net.png-e3b5242b97ea5638e5d179955984fb14.ctex"
+path.s3tc="res://.godot/imported/camp_fence_net.png-e3b5242b97ea5638e5d179955984fb14.s3tc.ctex"
+path.etc2="res://.godot/imported/camp_fence_net.png-e3b5242b97ea5638e5d179955984fb14.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "ab6fd1ddc05f96dfc9136dba46c47f7c"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/camp_fence_net.png"
-dest_files=["res://.godot/imported/camp_fence_net.png-e3b5242b97ea5638e5d179955984fb14.ctex"]
+dest_files=["res://.godot/imported/camp_fence_net.png-e3b5242b97ea5638e5d179955984fb14.s3tc.ctex", "res://.godot/imported/camp_fence_net.png-e3b5242b97ea5638e5d179955984fb14.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

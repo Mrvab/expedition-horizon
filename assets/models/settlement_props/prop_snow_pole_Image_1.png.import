@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bwk7mrea1mket"
-path="res://.godot/imported/prop_snow_pole_Image_1.png-c2519c4435810421a42dce353aaaef80.ctex"
+path.s3tc="res://.godot/imported/prop_snow_pole_Image_1.png-c2519c4435810421a42dce353aaaef80.s3tc.ctex"
+path.etc2="res://.godot/imported/prop_snow_pole_Image_1.png-c2519c4435810421a42dce353aaaef80.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "23e35d4175f5ac33ab603b8dcc1bf417"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/settlement_props/prop_snow_pole_Image_1.png"
-dest_files=["res://.godot/imported/prop_snow_pole_Image_1.png-c2519c4435810421a42dce353aaaef80.ctex"]
+dest_files=["res://.godot/imported/prop_snow_pole_Image_1.png-c2519c4435810421a42dce353aaaef80.s3tc.ctex", "res://.godot/imported/prop_snow_pole_Image_1.png-c2519c4435810421a42dce353aaaef80.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

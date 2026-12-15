@@ -167,7 +167,7 @@ func _build_scene(cfg: Dictionary, spec: Dictionary) -> void:
 	var body_inst := body_packed.instantiate() as Node3D
 	body_inst.name = "BodyMesh"
 	v.add_child(body_inst)
-	_set_owner_recursive(body_inst, v)
+	body_inst.owner = v
 
 	# 2. Snug Chassis Collision (with generous ground belly clearance for suspension travel)
 	var bmin: Array = spec["body_min_godot"]
@@ -250,7 +250,7 @@ func _build_scene(cfg: Dictionary, spec: Dictionary) -> void:
 		var wmesh := wmesh_packed.instantiate() as Node3D
 		wmesh.name = "WheelMesh"
 		wheel.add_child(wmesh)
-		_set_owner_recursive(wmesh, v)
+		wmesh.owner = v
 
 		if not use_steer:
 			var dust := _make_dust_particles()

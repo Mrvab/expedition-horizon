@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dr2ual267mtt0"
-path="res://.godot/imported/shard_brick_cluster_Image_0.jpg-453884c09d2c6e7b5ad6664c1f3aa308.ctex"
+path.s3tc="res://.godot/imported/shard_brick_cluster_Image_0.jpg-453884c09d2c6e7b5ad6664c1f3aa308.s3tc.ctex"
+path.etc2="res://.godot/imported/shard_brick_cluster_Image_0.jpg-453884c09d2c6e7b5ad6664c1f3aa308.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "49933e30a2eb987f37e6dbab181e6268"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/debris_sketchfab/shard_brick_cluster_Image_0.jpg"
-dest_files=["res://.godot/imported/shard_brick_cluster_Image_0.jpg-453884c09d2c6e7b5ad6664c1f3aa308.ctex"]
+dest_files=["res://.godot/imported/shard_brick_cluster_Image_0.jpg-453884c09d2c6e7b5ad6664c1f3aa308.s3tc.ctex", "res://.godot/imported/shard_brick_cluster_Image_0.jpg-453884c09d2c6e7b5ad6664c1f3aa308.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

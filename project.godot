@@ -159,9 +159,9 @@ common/max_physics_steps_per_frame=4
 
 [rendering]
 
-lights_and_shadows/directional_shadow/size=2048
-lights_and_shadows/directional_shadow/soft_shadow_filter_quality=2
-anti_aliasing/quality/msaa_3d=2
+lights_and_shadows/directional_shadow/size=1024
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=1
+anti_aliasing/quality/msaa_3d=0
 environment/defaults/default_clear_color=Color(0.4, 0.6, 0.9, 1)
 anti_aliasing/quality/screen_space_aa=1
 textures/vram_compression/import_s3tc_bptc=true

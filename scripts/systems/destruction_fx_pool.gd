@@ -170,6 +170,7 @@ func _init_shard_pools() -> void:
 		mmi.visibility_range_end = 210.0
 		mmi.visibility_range_end_margin = 20.0
 		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		mmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		add_child(mmi)
 
 		var active_items: Array[Dictionary] = []
@@ -461,8 +462,6 @@ func _sample_ground_radius(unit_dir: Vector3, fallback_r: float) -> float:
 	return maxf(10.0, fallback_r)
 
 func _physics_process(delta: float) -> void:
-	if _active_rigid_order.is_empty():
-		return
 	for i in range(_active_rigid_order.size() - 1, -1, -1):
 		var slot_idx: int = int(_active_rigid_order[i])
 		var slot: Dictionary = _rigid_slots[slot_idx]
@@ -487,7 +486,6 @@ func _physics_process(delta: float) -> void:
 			if is_instance_valid(mi):
 				mi.scale = (slot["base_scale"] as Vector3) * shrink
 
-func _process(delta: float) -> void:
 	for key in _shard_pools.keys():
 		var pool: Dictionary = _shard_pools[key]
 		var items: Array[Dictionary] = pool["items"]
@@ -545,3 +543,9 @@ func _sync_pool_transforms(mm: MultiMesh, items: Array[Dictionary]) -> void:
 			sc *= clampf(1.0 - (frac - 0.72) / 0.28, 0.01, 1.0)
 		var b := Basis.from_euler(it["rot"]).scaled(sc)
 		mm.set_instance_transform(i, Transform3D(b, it["pos"]))
+
+static func release_cached_resources() -> void:
+	_shard_meshes.clear()
+	_trunk_mesh = null
+	_fallback_box_mesh = null
+	_assets_loaded = false

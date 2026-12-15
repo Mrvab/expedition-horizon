@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dxutvxyjyb1jd"
-path="res://.godot/imported/bldg_concrete_loft_bldg_concrete_loft_atlas.jpg-307b8ddaf5e4a29aa0b3fa828de2784a.ctex"
+path.s3tc="res://.godot/imported/bldg_concrete_loft_bldg_concrete_loft_atlas.jpg-307b8ddaf5e4a29aa0b3fa828de2784a.s3tc.ctex"
+path.etc2="res://.godot/imported/bldg_concrete_loft_bldg_concrete_loft_atlas.jpg-307b8ddaf5e4a29aa0b3fa828de2784a.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "9932fe3122d6e7ed285a9fe91782ad8e"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/buildings_sketchfab/bldg_concrete_loft_bldg_concrete_loft_atlas.jpg"
-dest_files=["res://.godot/imported/bldg_concrete_loft_bldg_concrete_loft_atlas.jpg-307b8ddaf5e4a29aa0b3fa828de2784a.ctex"]
+dest_files=["res://.godot/imported/bldg_concrete_loft_bldg_concrete_loft_atlas.jpg-307b8ddaf5e4a29aa0b3fa828de2784a.s3tc.ctex", "res://.godot/imported/bldg_concrete_loft_bldg_concrete_loft_atlas.jpg-307b8ddaf5e4a29aa0b3fa828de2784a.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

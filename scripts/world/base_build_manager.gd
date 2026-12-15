@@ -52,10 +52,15 @@ func _ready() -> void:
 	_modules_root.name = "PlacedModulesRoot"
 	add_child(_modules_root)
 	_init_ghost_materials()
+	set_process(false)
 
 func _process(delta: float) -> void:
 	if _workbench_scrap_cooldown > 0.0:
 		_workbench_scrap_cooldown = maxf(0.0, _workbench_scrap_cooldown - delta)
+		if _workbench_scrap_cooldown <= 0.0:
+			set_process(false)
+	else:
+		set_process(false)
 
 func setup_refs(p_settlement, p_destruction, p_audio: Node = null, p_wfx: Node = null) -> void:
 	settlement_manager = p_settlement
@@ -558,6 +563,7 @@ func interact_with_module(mod: BuildableModuleClass, player_ref, day_night_ref, 
 			if _workbench_scrap_cooldown <= 0.1:
 				add_scrap(6, 3)
 				_workbench_scrap_cooldown = 18.0
+				set_process(true)
 				scrap_note = " (+6W/+3M Scrap)"
 			if audio_mgr_ref and audio_mgr_ref.has_method("play_melee_hit_sfx"):
 				audio_mgr_ref.play_melee_hit_sfx("metal")
@@ -568,7 +574,10 @@ func interact_with_module(mod: BuildableModuleClass, player_ref, day_night_ref, 
 		"living_storage_crate":
 			if mod.supply_cooldown_sec > 0.5:
 				return {"handled": true, "message": "Supply Crate recharging (%ds)" % int(ceil(mod.supply_cooldown_sec))}
-			mod.supply_cooldown_sec = 45.0
+			if mod.has_method("start_supply_cooldown"):
+				mod.start_supply_cooldown(45.0)
+			else:
+				mod.supply_cooldown_sec = 45.0
 			add_scrap(10, 5)
 			if player_ref != null and player_ref.has_method("resupply_all_ammo"):
 				player_ref.resupply_all_ammo(1)

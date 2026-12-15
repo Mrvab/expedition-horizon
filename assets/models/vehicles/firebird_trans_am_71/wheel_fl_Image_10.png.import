@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cybstd6s0o6gd"
-path="res://.godot/imported/wheel_fl_Image_10.png-9b568940a1c5e929d601589714e3ff5c.ctex"
+path.s3tc="res://.godot/imported/wheel_fl_Image_10.png-9b568940a1c5e929d601589714e3ff5c.s3tc.ctex"
+path.etc2="res://.godot/imported/wheel_fl_Image_10.png-9b568940a1c5e929d601589714e3ff5c.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "dbbb9b9e51c814d1ae4eb84b39b74afd"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/vehicles/firebird_trans_am_71/wheel_fl_Image_10.png"
-dest_files=["res://.godot/imported/wheel_fl_Image_10.png-9b568940a1c5e929d601589714e3ff5c.ctex"]
+dest_files=["res://.godot/imported/wheel_fl_Image_10.png-9b568940a1c5e929d601589714e3ff5c.s3tc.ctex", "res://.godot/imported/wheel_fl_Image_10.png-9b568940a1c5e929d601589714e3ff5c.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

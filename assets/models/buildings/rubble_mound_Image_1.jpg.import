@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://1qpksy1covyi"
-path="res://.godot/imported/rubble_mound_Image_1.jpg-e8d6e66cbfd370247918ccff5671e715.ctex"
+path.s3tc="res://.godot/imported/rubble_mound_Image_1.jpg-e8d6e66cbfd370247918ccff5671e715.s3tc.ctex"
+path.etc2="res://.godot/imported/rubble_mound_Image_1.jpg-e8d6e66cbfd370247918ccff5671e715.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "1272e5a756aa6751a5743362a21179a6"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/buildings/rubble_mound_Image_1.jpg"
-dest_files=["res://.godot/imported/rubble_mound_Image_1.jpg-e8d6e66cbfd370247918ccff5671e715.ctex"]
+dest_files=["res://.godot/imported/rubble_mound_Image_1.jpg-e8d6e66cbfd370247918ccff5671e715.s3tc.ctex", "res://.godot/imported/rubble_mound_Image_1.jpg-e8d6e66cbfd370247918ccff5671e715.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

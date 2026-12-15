@@ -78,6 +78,19 @@ var _hitmarker_timer: float = 0.0
 var _hitmarker_kill: bool = false
 var _crosshair_spread: float = 0.0
 
+const _CARDINALS: Array[String] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW", "N"]
+var _last_speed_str: String = ""
+var _last_drift_str: String = "__init__"
+var _last_drift_vis: int = -1
+var _last_gear_key: String = ""
+var _last_alt_m: int = -99999
+var _last_heading_deg: int = -1
+var _last_time_key: String = ""
+var _last_prompt_text: String = "__init__"
+var _last_prompt_vis: int = -1
+var _last_shelter_key: String = "__init__"
+var _last_build_hud_key: String = "__init__"
+
 class ReticleOverlay:
 	extends Control
 	var show_crosshair: bool = false
@@ -531,11 +544,14 @@ func _apply_glass_style(panel: PanelContainer, bg_color: Color = Color(0.05, 0.0
 func set_interaction_prompt(text: String) -> void:
 	if not interaction_prompt_panel or not interaction_prompt_label:
 		return
-	if text == "" or _is_sniper_scoped or _is_photo_hud:
-		interaction_prompt_panel.visible = false
-	else:
+	var show_p: bool = (text != "" and not _is_sniper_scoped and not _is_photo_hud)
+	var show_i: int = 1 if show_p else 0
+	if show_p and text != _last_prompt_text:
+		_last_prompt_text = text
 		interaction_prompt_label.text = text
-		interaction_prompt_panel.visible = true
+	if show_i != _last_prompt_vis:
+		_last_prompt_vis = show_i
+		interaction_prompt_panel.visible = show_p
 
 func set_active_vehicle(v: Node3D) -> void:
 	if vehicle and is_instance_valid(vehicle):
@@ -582,65 +598,75 @@ func set_active_vehicle(v: Node3D) -> void:
 
 func _on_vehicle_stats_updated(speed: float, rpm: float, gear: int, is_drift: bool) -> void:
 	if speed_label:
-		speed_label.text = str(int(speed))
+		var spd_s: String = str(int(speed))
+		if spd_s != _last_speed_str:
+			_last_speed_str = spd_s
+			speed_label.text = spd_s
 	if vehicle and vehicle.get("is_player_character") == true:
-		if rpm_bar:
+		if rpm_bar and rpm_bar.visible:
 			rpm_bar.visible = false
 		if drift_label:
 			var dash_cd: float = float(vehicle.get("dash_cooldown_remaining")) if vehicle.get("dash_cooldown_remaining") != null else 0.0
 			var air_dashes: int = int(vehicle.get("air_dashes_remaining")) if vehicle.get("air_dashes_remaining") != null else 0
 			var dash_txt: String = "DASH %.1fs" % dash_cd if dash_cd > 0.05 else ("AIR DASH [Q]" if (vehicle.is_in_air and air_dashes > 0) else "DASH READY [Q]")
-			drift_label.text = "ON FOOT  ·  %s  ·  [E] ENTER VEHICLE" % dash_txt
-			drift_label.visible = true
+			var d_str: String = "ON FOOT  ·  %s  ·  [E] ENTER VEHICLE" % dash_txt
+			if d_str != _last_drift_str:
+				_last_drift_str = d_str
+				drift_label.text = d_str
+			if not drift_label.visible:
+				drift_label.visible = true
 		if gear_label:
+			var g_key: String
+			var g_txt: String
+			var g_col: Color
 			if vehicle.is_in_water:
-				gear_label.text = "  ·  WADING"
-				gear_label.add_theme_color_override("font_color", Color(0.25, 0.82, 1.0))
+				g_key = "f_water"; g_txt = "  ·  WADING"; g_col = Color(0.25, 0.82, 1.0)
 			elif vehicle.get("is_dashing"):
-				gear_label.text = "  ·  DASHING"
-				gear_label.add_theme_color_override("font_color", Color(0.35, 0.98, 1.0))
+				g_key = "f_dash"; g_txt = "  ·  DASHING"; g_col = Color(0.35, 0.98, 1.0)
 			elif vehicle.get("is_sliding"):
-				gear_label.text = "  ·  SLIDING"
-				gear_label.add_theme_color_override("font_color", Color(1.0, 0.65, 0.2))
+				g_key = "f_slide"; g_txt = "  ·  SLIDING"; g_col = Color(1.0, 0.65, 0.2)
 			elif vehicle.get("is_running_jump") and vehicle.is_in_air:
-				gear_label.text = "  ·  RUNNING JUMP"
-				gear_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
+				g_key = "f_rjump"; g_txt = "  ·  RUNNING JUMP"; g_col = Color(1.0, 0.85, 0.3)
 			elif vehicle.is_in_air:
 				var anim_n: String = str(vehicle.get("current_anim_name"))
-				gear_label.text = "  ·  FALLING" if anim_n == "FallLoop" else "  ·  JUMPING"
-				gear_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
+				g_key = "f_fall" if anim_n == "FallLoop" else "f_jump"
+				g_txt = "  ·  FALLING" if anim_n == "FallLoop" else "  ·  JUMPING"
+				g_col = Color(1.0, 0.85, 0.3)
 			elif vehicle.get("is_crouching"):
-				gear_label.text = "  ·  CROUCHING"
-				gear_label.add_theme_color_override("font_color", Color(0.7, 0.85, 1.0))
+				g_key = "f_crouch"; g_txt = "  ·  CROUCHING"; g_col = Color(0.7, 0.85, 1.0)
 			elif vehicle.get("is_sprinting"):
-				gear_label.text = "  ·  RUNNING"
-				gear_label.add_theme_color_override("font_color", Color(0.3, 0.95, 0.65))
+				g_key = "f_sprint"; g_txt = "  ·  RUNNING"; g_col = Color(0.3, 0.95, 0.65)
 			elif speed > 1.0:
-				gear_label.text = "  ·  WALKING"
-				gear_label.add_theme_color_override("font_color", Color(0.4, 0.9, 1.0))
+				g_key = "f_walk"; g_txt = "  ·  WALKING"; g_col = Color(0.4, 0.9, 1.0)
 			else:
-				gear_label.text = "  ·  IDLE"
-				gear_label.add_theme_color_override("font_color", Color(0.75, 0.82, 0.9))
+				g_key = "f_idle"; g_txt = "  ·  IDLE"; g_col = Color(0.75, 0.82, 0.9)
+			if g_key != _last_gear_key:
+				_last_gear_key = g_key
+				gear_label.text = g_txt
+				gear_label.add_theme_color_override("font_color", g_col)
 		return
 	if rpm_bar:
-		rpm_bar.visible = true
+		if not rpm_bar.visible:
+			rpm_bar.visible = true
 		rpm_bar.value = rpm
 	if gear_label:
+		var vg_key: String
+		var vg_txt: String
+		var vg_col: Color
 		if vehicle and vehicle.is_in_water:
-			gear_label.text = "  ·  WATER WADING"
-			gear_label.add_theme_color_override("font_color", Color(0.25, 0.82, 1.0))
+			vg_key = "v_water"; vg_txt = "  ·  WATER WADING"; vg_col = Color(0.25, 0.82, 1.0)
 		elif vehicle and vehicle.get("is_crawler_active"):
-			gear_label.text = "  ·  LOW GEAR"
-			gear_label.add_theme_color_override("font_color", Color(1.0, 0.82, 0.2))
+			vg_key = "v_low"; vg_txt = "  ·  LOW GEAR"; vg_col = Color(1.0, 0.82, 0.2)
 		elif is_drift:
-			gear_label.text = "  ·  DRIFTING"
-			gear_label.add_theme_color_override("font_color", Color(1.0, 0.4, 0.1))
+			vg_key = "v_drift"; vg_txt = "  ·  DRIFTING"; vg_col = Color(1.0, 0.4, 0.1)
 		elif gear == 0:
-			gear_label.text = "  ·  REV"
-			gear_label.add_theme_color_override("font_color", Color(1.0, 0.3, 0.3))
+			vg_key = "v_rev"; vg_txt = "  ·  REV"; vg_col = Color(1.0, 0.3, 0.3)
 		else:
-			gear_label.text = "  ·  GEAR %d" % gear
-			gear_label.add_theme_color_override("font_color", Color(0.3, 0.9, 0.5))
+			vg_key = "v_g_%d" % gear; vg_txt = "  ·  GEAR %d" % gear; vg_col = Color(0.3, 0.9, 0.5)
+		if vg_key != _last_gear_key:
+			_last_gear_key = vg_key
+			gear_label.text = vg_txt
+			gear_label.add_theme_color_override("font_color", vg_col)
 
 func _on_drift_scored(score: int, multiplier: float) -> void:
 	if score > 0:
@@ -706,6 +732,24 @@ func show_settlement_notification(s_name: String, s_kind: String, biome_name: St
 		biome_banner.modulate.a = 1.0
 		biome_timer = 4.8
 
+func show_camp_notification(camp_name: String, biome_name: String) -> void:
+	if biome_label:
+		biome_label.text = "LOOTER CAMP · %s" % camp_name.to_upper()
+	if biome_sub_label:
+		biome_sub_label.text = "%s · Hostile Raiders Attack on Sight" % biome_name
+	if biome_banner:
+		biome_banner.modulate.a = 1.0
+		biome_timer = 4.2
+
+func show_npc_alert(title_text: String, subtitle_text: String, _accent_col: Color = Color(1.0, 0.85, 0.35)) -> void:
+	if biome_label:
+		biome_label.text = title_text.to_upper()
+	if biome_sub_label:
+		biome_sub_label.text = subtitle_text
+	if biome_banner:
+		biome_banner.modulate.a = 1.0
+		biome_timer = 4.0
+
 func update_time(time_hours: float, time_str: String) -> void:
 	var icon: String = "☀️"
 	if time_hours < 5.5 or time_hours > 20.5:
@@ -713,9 +757,14 @@ func update_time(time_hours: float, time_str: String) -> void:
 	elif time_hours < 7.0 or time_hours > 18.0:
 		icon = "🌅"
 	var suffix: String = "AM" if time_hours < 12.0 else "PM"
-	time_label.text = "%s %s %s" % [icon, time_str, suffix]
+	var t_key: String = "%s %s %s" % [icon, time_str, suffix]
+	if t_key != _last_time_key:
+		_last_time_key = t_key
+		time_label.text = t_key
 
 func set_photo_mode(active: bool) -> void:
+	if _is_photo_hud == active:
+		return
 	_is_photo_hud = active
 	if photo_indicator:
 		photo_indicator.visible = active
@@ -847,8 +896,10 @@ func _process(delta: float) -> void:
 	if vehicle:
 		var v_pos: Vector3 = vehicle.global_position
 		var planet_r: float = 3000.0
-		var alt_m: float = maxf(0.0, v_pos.length() - planet_r)
-		altitude_label.text = "⛰️ ALT: %d m" % int(alt_m)
+		var alt_i: int = int(maxf(0.0, v_pos.length() - planet_r))
+		if alt_i != _last_alt_m:
+			_last_alt_m = alt_i
+			altitude_label.text = "⛰️ ALT: %d m" % alt_i
 
 		var up: Vector3 = v_pos.normalized() if v_pos.length_squared() > 1.0 else Vector3.UP
 		var north: Vector3 = (Vector3.UP - up * Vector3.UP.dot(up)).normalized()
@@ -858,7 +909,10 @@ func _process(delta: float) -> void:
 		var car_fwd: Vector3 = - vehicle.global_transform.basis.z
 		var fwd_tangent: Vector3 = (car_fwd - up * car_fwd.dot(up)).normalized()
 		var deg: float = fmod(rad_to_deg(atan2(fwd_tangent.dot(east), fwd_tangent.dot(north))) + 360.0, 360.0)
-		compass_label.text = "%s  ·  %03d°" % [_get_cardinal(deg), int(deg)]
+		var deg_i: int = int(deg)
+		if deg_i != _last_heading_deg:
+			_last_heading_deg = deg_i
+			compass_label.text = "%s  ·  %03d°" % [_get_cardinal(deg), deg_i]
 
 	if biome_timer > 0.0:
 		biome_timer -= delta
@@ -874,9 +928,8 @@ func _process(delta: float) -> void:
 			tw_r.finished.connect(func(): radio_banner.visible = false)
 
 func _get_cardinal(deg: float) -> String:
-	var cardinals: Array[String] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW", "N"]
 	var idx: int = int(round(deg / 45.0)) % 8
-	return cardinals[idx]
+	return _CARDINALS[idx]
 
 func _create_shelter_hud() -> void:
 	shelter_status_panel = PanelContainer.new()
@@ -935,9 +988,10 @@ func update_shelter_status(st: Dictionary, visible_flag: bool) -> void:
 	if not shelter_status_panel or not shelter_status_label or not shelter_sub_label:
 		return
 	if not visible_flag or st.is_empty():
-		shelter_status_panel.visible = false
+		if _last_shelter_key != "":
+			_last_shelter_key = ""
+			shelter_status_panel.visible = false
 		return
-	shelter_status_panel.visible = true
 	var bname: String = str(st.get("display_name", "Building"))
 	var sealed_n: int = int(st.get("sealed_openings", 0))
 	var total_n: int = int(st.get("total_openings", 0))
@@ -945,6 +999,11 @@ func update_shelter_status(st: Dictionary, visible_flag: bool) -> void:
 	var claimed: bool = bool(st.get("is_claimed_safehouse", false))
 	var has_bench: bool = bool(st.get("has_workbench", false))
 	var has_light: bool = bool(st.get("has_light", false))
+	var skey: String = "%s|%d|%d|%d|%d|%d|%d" % [bname, sealed_n, total_n, int(secured), int(claimed), int(has_bench), int(has_light)]
+	if skey == _last_shelter_key:
+		return
+	_last_shelter_key = skey
+	shelter_status_panel.visible = true
 	if secured:
 		shelter_status_label.text = "SAFE-HOUSE SECURED · %s" % bname.to_upper()
 		shelter_status_label.add_theme_color_override("font_color", Color(0.35, 0.98, 0.58))
@@ -963,16 +1022,23 @@ func update_shelter_status(st: Dictionary, visible_flag: bool) -> void:
 
 func update_build_mode_hud(active: bool, _mod_type: String, spec: Dictionary, wood: int, metal: int, valid: bool, reason: String) -> void:
 	_build_hud_active = active
-	if build_mode_panel:
+	if build_mode_panel and build_mode_panel.visible != active:
 		build_mode_panel.visible = active
 	if weapon_hotbar_panel:
 		var on_foot: bool = (vehicle != null and vehicle.get("is_player_character") == true)
-		weapon_hotbar_panel.visible = on_foot and (not active)
+		var want_hb: bool = on_foot and (not active)
+		if weapon_hotbar_panel.visible != want_hb:
+			weapon_hotbar_panel.visible = want_hb
 	if not active:
+		_last_build_hud_key = ""
 		return
 	var title: String = str(spec.get("title", "Piece"))
 	var wc: int = int(spec.get("wood_cost", 0))
 	var mc: int = int(spec.get("metal_cost", 0))
+	var bkey: String = "%s|%d|%d|%d|%d|%d|%s" % [title, wc, mc, wood, metal, int(valid), reason]
+	if bkey == _last_build_hud_key:
+		return
+	_last_build_hud_key = bkey
 	if build_mode_title_label:
 		build_mode_title_label.text = "[BUILD MODE]  %s  (Cost: %dW / %dM)   |   SCRAP: %d Wood · %d Metal" % [
 			title, wc, mc, wood, metal

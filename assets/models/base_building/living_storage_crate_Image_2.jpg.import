@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dbj2dtmb80x6s"
-path="res://.godot/imported/living_storage_crate_Image_2.jpg-7e96e140761561d5fa10392157043f2d.ctex"
+path.s3tc="res://.godot/imported/living_storage_crate_Image_2.jpg-7e96e140761561d5fa10392157043f2d.s3tc.ctex"
+path.etc2="res://.godot/imported/living_storage_crate_Image_2.jpg-7e96e140761561d5fa10392157043f2d.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "047acf0c145f81a80e998ac44d4636a6"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/base_building/living_storage_crate_Image_2.jpg"
-dest_files=["res://.godot/imported/living_storage_crate_Image_2.jpg-7e96e140761561d5fa10392157043f2d.ctex"]
+dest_files=["res://.godot/imported/living_storage_crate_Image_2.jpg-7e96e140761561d5fa10392157043f2d.s3tc.ctex", "res://.godot/imported/living_storage_crate_Image_2.jpg-7e96e140761561d5fa10392157043f2d.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

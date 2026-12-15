@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://durjpwpfl8ely"
-path="res://.godot/imported/bldg_shanty_2_Image_2.jpg-788f791cf6a60b9519d4f3b335adc777.ctex"
+path.s3tc="res://.godot/imported/bldg_shanty_2_Image_2.jpg-788f791cf6a60b9519d4f3b335adc777.s3tc.ctex"
+path.etc2="res://.godot/imported/bldg_shanty_2_Image_2.jpg-788f791cf6a60b9519d4f3b335adc777.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "32afcaa42f79ac4b5e364536cfdb17f2"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/buildings_sketchfab/bldg_shanty_2_Image_2.jpg"
-dest_files=["res://.godot/imported/bldg_shanty_2_Image_2.jpg-788f791cf6a60b9519d4f3b335adc777.ctex"]
+dest_files=["res://.godot/imported/bldg_shanty_2_Image_2.jpg-788f791cf6a60b9519d4f3b335adc777.s3tc.ctex", "res://.godot/imported/bldg_shanty_2_Image_2.jpg-788f791cf6a60b9519d4f3b335adc777.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
