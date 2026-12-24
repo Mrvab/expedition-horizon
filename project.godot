@@ -155,10 +155,11 @@ regenerate_planet={
 3d/physics_engine="GodotPhysics3D"
 common/physics_interpolation=true
 common/physics_ticks_per_second=60
-common/max_physics_steps_per_frame=4
+common/max_physics_steps_per_frame=2
 
 [rendering]
 
+mesh_lod/lod_change/threshold_pixels=2.0
 lights_and_shadows/directional_shadow/size=1024
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=1
 anti_aliasing/quality/msaa_3d=0

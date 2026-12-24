@@ -26,11 +26,13 @@ class SubTileData:
 	var sx: int = 0
 	var sy: int = 0
 	var mesh_inst: MeshInstance3D = null
-	var static_body: StaticBody3D = null
 	var col_shape: CollisionShape3D = null
 	var deform_mat: ShaderMaterial = null
 	var deform_img: Image = null
 	var deform_tex: ImageTexture = null
+	var trail_img: Image = null
+	var trail_tex: ImageTexture = null
+	var has_trail_tex: bool = false
 
 	var base_ready: bool = false
 	var base_subs: int = 0
@@ -63,6 +65,7 @@ var static_body: StaticBody3D
 var collision_shape: CollisionShape3D
 var veg_spawner: VegetationSpawner
 var subtiles_container: Node3D
+var subtiles_col_body: StaticBody3D
 
 var cached_verts: PackedVector3Array
 var cached_normals: PackedVector3Array
@@ -78,6 +81,7 @@ var has_water_surface: bool = false
 var has_zone_mask: bool = false
 var zone_mask_tex: ImageTexture = null
 var zone_meta_tex: ImageTexture = null
+var zone_mask_bytes: PackedByteArray = PackedByteArray()
 var chunk_uv_min: Vector2 = Vector2.ZERO
 var chunk_uv_span: Vector2 = Vector2(0.125, 0.125)
 var chunk_zone_mat: ShaderMaterial = null
@@ -115,6 +119,7 @@ static func _get_material() -> ShaderMaterial:
 		terrain_shader_mat.set_shader_parameter("planet_radius", BiomeManagerClass.PLANET_RADIUS)
 		terrain_shader_mat.set_shader_parameter("water_level", BiomeManagerClass.WATER_LEVEL)
 		terrain_shader_mat.set_shader_parameter("has_deform_tex", false)
+		terrain_shader_mat.set_shader_parameter("has_trail_tex", false)
 		terrain_shader_mat.set_shader_parameter("has_zone_mask", false)
 		terrain_shader_mat.set_shader_parameter("zone_mask_tex", _get_fallback_zone_tex())
 		terrain_shader_mat.set_shader_parameter("zone_meta_tex", _get_fallback_zone_tex())
@@ -140,19 +145,55 @@ func _apply_zone_params_to_mat(mat: ShaderMaterial) -> void:
 		mat.set_shader_parameter("zone_mask_tex", _get_fallback_zone_tex())
 		mat.set_shader_parameter("zone_meta_tex", _get_fallback_zone_tex())
 
-func _create_subtile_deform_material(u_min: float, v_min: float, uv_span: float, tex: Texture2D) -> ShaderMaterial:
+func _create_subtile_deform_material(u_min: float, v_min: float, uv_span: float, tex: Texture2D, trail_t: Texture2D = null) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = _get_material().shader
 	mat.set_shader_parameter("planet_radius", BiomeManagerClass.PLANET_RADIUS)
 	mat.set_shader_parameter("water_level", BiomeManagerClass.WATER_LEVEL)
 	mat.set_shader_parameter("wetness_factor", _current_wetness)
-	mat.set_shader_parameter("has_deform_tex", true)
-	mat.set_shader_parameter("deform_tex", tex)
+	mat.set_shader_parameter("has_deform_tex", tex != null)
+	if tex != null:
+		mat.set_shader_parameter("deform_tex", tex)
+	mat.set_shader_parameter("has_trail_tex", trail_t != null)
+	if trail_t != null:
+		mat.set_shader_parameter("trail_tex", trail_t)
 	mat.set_shader_parameter("tile_uv_min", Vector2(u_min, v_min))
 	mat.set_shader_parameter("tile_uv_span", Vector2(uv_span, uv_span))
 	_apply_zone_params_to_mat(mat)
 	_active_deform_mats.append(mat)
 	return mat
+
+func apply_subtile_trail_tex(sx: int, sy: int, rgba_bytes: PackedByteArray) -> void:
+	var st: SubTileData = subtiles.get(Vector2i(sx, sy), null)
+	if st == null or not is_instance_valid(st.mesh_inst):
+		return
+	if rgba_bytes.size() == PlanetDestructionClass.TEX_BYTE_LEN:
+		if st.trail_img == null:
+			st.trail_img = Image.create_from_data(PlanetDestructionClass.TEX_RES, PlanetDestructionClass.TEX_RES, false, Image.FORMAT_RGBA8, rgba_bytes)
+			st.trail_tex = ImageTexture.create_from_image(st.trail_img)
+		else:
+			st.trail_img.set_data(PlanetDestructionClass.TEX_RES, PlanetDestructionClass.TEX_RES, false, Image.FORMAT_RGBA8, rgba_bytes)
+			st.trail_tex.update(st.trail_img)
+		st.has_trail_tex = true
+		if st.deform_mat == null:
+			var c_span: float = 2.0 / float(chunks_per_face)
+			var t_span: float = c_span / float(SUBTILES_PER_SIDE)
+			var u0: float = -1.0 + float(chunk_cx) * c_span + float(sx) * t_span
+			var v0: float = -1.0 + float(chunk_cy) * c_span + float(sy) * t_span
+			st.deform_mat = _create_subtile_deform_material(u0, v0, t_span, st.deform_tex, st.trail_tex)
+		else:
+			st.deform_mat.set_shader_parameter("has_trail_tex", true)
+			st.deform_mat.set_shader_parameter("trail_tex", st.trail_tex)
+		st.mesh_inst.material_override = st.deform_mat
+	else:
+		st.has_trail_tex = false
+		if st.deform_mat != null:
+			if st.deform_tex != null:
+				st.deform_mat.set_shader_parameter("has_trail_tex", false)
+			else:
+				_active_deform_mats.erase(st.deform_mat)
+				st.deform_mat = null
+				st.mesh_inst.material_override = _get_chunk_material()
 
 static func set_wetness_factor(wet: float) -> void:
 	_current_wetness = wet
@@ -207,6 +248,10 @@ func _setup_nodes() -> void:
 	subtiles_container.name = "SubTiles"
 	subtiles_container.visible = false
 	add_child(subtiles_container)
+
+	subtiles_col_body = StaticBody3D.new()
+	subtiles_col_body.name = "SubTilesCollider"
+	subtiles_container.add_child(subtiles_col_body)
 
 	if not veg_spawner:
 		veg_spawner = VegetationSpawner.new()
@@ -914,13 +959,16 @@ func _apply_zone_data(z_data: Dictionary) -> void:
 		chunk_zone_mat = null
 		zone_mask_tex = null
 		zone_meta_tex = null
+		zone_mask_bytes = PackedByteArray()
 		return
 	var res: int = int(z_data.get("res", ZONE_MASK_RES))
 	var m_bytes: PackedByteArray = z_data.get("mask_bytes", PackedByteArray())
 	var meta_bytes: PackedByteArray = z_data.get("meta_bytes", PackedByteArray())
 	if m_bytes.size() != res * res * 4 or meta_bytes.size() != res * res * 4:
 		has_zone_mask = false
+		zone_mask_bytes = PackedByteArray()
 		return
+	zone_mask_bytes = m_bytes
 	var mask_img := Image.create_from_data(res, res, false, Image.FORMAT_RGBA8, m_bytes)
 	var meta_img := Image.create_from_data(res, res, false, Image.FORMAT_RGBA8, meta_bytes)
 	zone_mask_tex = ImageTexture.create_from_image(mask_img)
@@ -931,6 +979,7 @@ func _apply_zone_data(z_data: Dictionary) -> void:
 		chunk_zone_mat.set_shader_parameter("planet_radius", BiomeManagerClass.PLANET_RADIUS)
 		chunk_zone_mat.set_shader_parameter("water_level", BiomeManagerClass.WATER_LEVEL)
 		chunk_zone_mat.set_shader_parameter("has_deform_tex", false)
+		chunk_zone_mat.set_shader_parameter("has_trail_tex", false)
 		chunk_zone_mat.set_shader_parameter("wetness_factor", _current_wetness)
 		_active_zone_mats.append(chunk_zone_mat)
 	_apply_zone_params_to_mat(chunk_zone_mat)
@@ -1074,17 +1123,13 @@ func get_or_create_subtile(sx: int, sy: int) -> SubTileData:
 	st.mesh_inst = MeshInstance3D.new()
 	st.mesh_inst.name = "SubMesh_%d_%d" % [sx, sy]
 	st.mesh_inst.material_override = _get_chunk_material()
-	st.mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	st.mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	subtiles_container.add_child(st.mesh_inst)
 
-	st.static_body = StaticBody3D.new()
-	st.static_body.name = "SubCol_%d_%d" % [sx, sy]
-	subtiles_container.add_child(st.static_body)
-
 	st.col_shape = CollisionShape3D.new()
-	st.col_shape.name = "Shape"
+	st.col_shape.name = "SubShape_%d_%d" % [sx, sy]
 	st.col_shape.disabled = not subtiles_visible
-	st.static_body.add_child(st.col_shape)
+	subtiles_col_body.add_child(st.col_shape)
 
 	subtiles[s_key] = st
 	return st
@@ -1134,13 +1179,16 @@ func free_subtiles() -> void:
 		var std: SubTileData = st
 		if is_instance_valid(std.mesh_inst):
 			std.mesh_inst.queue_free()
-		if is_instance_valid(std.static_body):
-			std.static_body.queue_free()
+		if is_instance_valid(std.col_shape):
+			std.col_shape.queue_free()
 		if std.deform_mat != null:
 			_active_deform_mats.erase(std.deform_mat)
 		std.deform_mat = null
 		std.deform_tex = null
 		std.deform_img = null
+		std.trail_tex = null
+		std.trail_img = null
+		std.has_trail_tex = false
 	subtiles.clear()
 
 func get_subtile_edge_segs(sx: int, sy: int, allow_planned: bool = false) -> int:
@@ -1191,12 +1239,18 @@ func rebuild_subtile(
 					var t_span: float = c_span / float(SUBTILES_PER_SIDE)
 					var u0: float = -1.0 + float(chunk_cx) * c_span + float(sx) * t_span
 					var v0: float = -1.0 + float(chunk_cy) * c_span + float(sy) * t_span
-					st.deform_mat = _create_subtile_deform_material(u0, v0, t_span, st.deform_tex)
+					st.deform_mat = _create_subtile_deform_material(u0, v0, t_span, st.deform_tex, st.trail_tex if st.has_trail_tex else null)
+				else:
+					st.deform_mat.set_shader_parameter("has_deform_tex", true)
+					st.deform_mat.set_shader_parameter("deform_tex", st.deform_tex)
 				st.mesh_inst.material_override = st.deform_mat
 		elif st.deform_mat != null:
-			_active_deform_mats.erase(st.deform_mat)
-			st.deform_mat = null
-			st.mesh_inst.material_override = _get_chunk_material()
+			if st.has_trail_tex and st.trail_tex != null:
+				st.deform_mat.set_shader_parameter("has_deform_tex", false)
+			else:
+				_active_deform_mats.erase(st.deform_mat)
+				st.deform_mat = null
+				st.mesh_inst.material_override = _get_chunk_material()
 
 	# 2. Rebuild mesh geometry if LOD, edge stitching, or height deltas changed
 	if update_mesh or st.current_subs != eff_subs or st.last_edge_segs != edge_segs:
@@ -1267,15 +1321,21 @@ func rebuild_subtile(
 			ensure_water_mesh()
 
 	# 3. Rebuild ConcavePolygonShape3D collision (backface_collision = false)
-	# Use 24x24 strided (~1.54m quads, ~1.5ms BVH) on intact or lightly rutted tiles; only build 48x48 for deep craters (>= 0.22m).
+	# Tiered resolution: 12x12 strided (~3.08m quads, ~0.13ms BVH) when intact, 24x24 for shallow ruts (0.04-0.22m),
+	# and full resolution (up to 48x48) only for deep craters (>= 0.22m).
 	var has_h_col: bool = bool(deform_snap.get("has_height", false))
-	var need_full_crater_col: bool = has_h_col and st.max_abs_delta >= 0.22
+	var target_col_subs: int = st.current_subs
+	if not has_h_col or st.max_abs_delta < 0.04:
+		target_col_subs = 12
+	elif st.max_abs_delta < 0.22:
+		target_col_subs = 24
 	if build_col:
 		if not st.col_active or st.col_shape.shape == null or (allow_col_rebuild and update_mesh):
 			if st.cached_verts.size() > 0 and st.cached_indices.size() > 0:
 				var faces: PackedVector3Array
-				if st.current_subs >= 48 and (st.current_subs % 2) == 0 and not need_full_crater_col:
-					faces = _extract_strided_col_faces(st.cached_verts, st.current_subs, 2)
+				if target_col_subs < st.current_subs and (st.current_subs % target_col_subs) == 0:
+					var col_stride: int = st.current_subs / target_col_subs
+					faces = _extract_strided_col_faces(st.cached_verts, st.current_subs, col_stride)
 				else:
 					faces = PackedVector3Array()
 					faces.resize(st.cached_indices.size())
@@ -1411,6 +1471,7 @@ func clear() -> void:
 	has_zone_mask = false
 	zone_mask_tex = null
 	zone_meta_tex = null
+	zone_mask_bytes = PackedByteArray()
 	if chunk_zone_mat != null:
 		_active_zone_mats.erase(chunk_zone_mat)
 	chunk_zone_mat = null

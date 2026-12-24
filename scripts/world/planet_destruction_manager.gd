@@ -75,6 +75,13 @@ class MacroChunkRecord:
 var save_dir: String = "user://planet_save"
 var persistence_enabled: bool = true
 var world_seed: int = 42
+var world_day: float = 0.0
+
+func set_world_day(days: float) -> void:
+	world_day = maxf(0.0, days)
+
+func get_world_day() -> float:
+	return world_day
 
 var _mutex: Mutex = Mutex.new()
 var _chunks: Dictionary = {} # Vector3i(face, cx, cy) -> MacroChunkRecord
@@ -1285,6 +1292,7 @@ func _write_meta_file() -> void:
 	var meta := {
 		"version": SAVE_FORMAT_VERSION,
 		"world_seed": world_seed,
+		"world_day": world_day,
 		"saved_unix": int(Time.get_unix_time_from_system()),
 	}
 	var f := FileAccess.open(_meta_path(), FileAccess.WRITE)
@@ -1315,8 +1323,11 @@ func load_world_state() -> int:
 			if mf:
 				var parsed = JSON.parse_string(mf.get_as_text())
 				mf.close()
-				if parsed is Dictionary and parsed.has("world_seed"):
-					world_seed = int(parsed["world_seed"])
+				if parsed is Dictionary:
+					if parsed.has("world_seed"):
+						world_seed = int(parsed["world_seed"])
+					if parsed.has("world_day"):
+						world_day = maxf(0.0, float(parsed["world_day"]))
 
 		var prefix: String = "chunk_%d_" % world_seed
 		var da := DirAccess.open(save_dir)
@@ -1715,6 +1726,7 @@ func clear_all_deformations(new_seed: int = -1) -> void:
 	_mutex.lock()
 	if new_seed >= 0:
 		world_seed = new_seed
+	world_day = 0.0
 	_has_any_height_deform = false
 	_chunks.clear()
 	_dirty_save_chunks.clear()

@@ -141,6 +141,8 @@ var telemetry_overlay: VehicleTelemetryClass
 var biome_mgr_ref: RefCounted = null
 var world_streamer_ref: Node = null
 var _prev_wheel_pos: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
+var _prev_grass_wheel_pos: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
+var _prev_grass_chassis_pos: Vector3 = Vector3.ZERO
 var _wheel_spin_accum: float = 0.0
 
 # Vehicle kinematic state
@@ -185,6 +187,7 @@ var is_on_track: bool = false
 var surface_friction_factor: float = 1.0
 var _last_biome_query_pos: Vector2 = Vector2(999999, 999999)
 var _cached_offroad_weights: Dictionary = {}
+var _cached_offroad_desert: float = 0.0
 var _last_track_query_pos: Vector3 = Vector3(999999, 999999, 999999)
 var _cached_track_s_surf: Dictionary = {}
 var _last_tire_surf_pos: Vector3 = Vector3(999999, 999999, 999999)
@@ -313,6 +316,8 @@ func set_world_streamer(ws: Node) -> void:
 func reset_tire_track_history() -> void:
 	for i in range(4):
 		_prev_wheel_pos[i] = Vector3.ZERO
+		_prev_grass_wheel_pos[i] = Vector3.ZERO
+	_prev_grass_chassis_pos = Vector3.ZERO
 
 func _update_collision_telemetry(delta: float) -> void:
 	if _crash_sfx_cooldown > 0.0:
@@ -424,6 +429,27 @@ func _update_tire_ground_displacement(delta: float) -> void:
 		var stamp_from: Vector3 = prev if moved >= 0.12 else (cp - (-global_transform.basis.z) * 0.35)
 		dm.stamp_tire_segment(stamp_from, cp, 0.27, depth_m, berm_m, skid_str, churn_str, biome_mgr_ref)
 		_prev_wheel_pos[i] = cp
+
+		if not _cached_tire_is_paved and world_streamer_ref and world_streamer_ref.has_method("stamp_grass_trail"):
+			var g_prev: Vector3 = _prev_grass_wheel_pos[i]
+			if g_prev == Vector3.ZERO or g_prev.distance_squared_to(cp) > 36.0:
+				_prev_grass_wheel_pos[i] = cp
+			elif g_prev.distance_squared_to(cp) >= 0.38 * 0.38 or burning_out:
+				var heavy_slide: bool = is_drifting or (is_handbraking and is_rear) or (is_wheel_spinning and is_rear) or slip_boost >= 0.60
+				var g_hw: float = 0.50 if heavy_slide else 0.38
+				var g_tr: float = 1.00 if heavy_slide else 0.95
+				var g_w: float = 0.55 if heavy_slide else 0.32
+				var g_from: Vector3 = g_prev if g_prev.distance_to(cp) >= 0.12 else (cp - (-global_transform.basis.z) * 0.35)
+				world_streamer_ref.stamp_grass_trail(g_from, cp, g_hw, g_tr, g_w)
+				_prev_grass_wheel_pos[i] = cp
+
+	# Gentle undercarriage grass brush between tire ruts when cruising off-road
+	if not is_in_air and not _cached_tire_is_paved and world_streamer_ref and world_streamer_ref.has_method("stamp_grass_trail"):
+		if _prev_grass_chassis_pos == Vector3.ZERO or _prev_grass_chassis_pos.distance_squared_to(global_position) > 36.0:
+			_prev_grass_chassis_pos = global_position
+		elif _prev_grass_chassis_pos.distance_squared_to(global_position) >= 0.58 * 0.58:
+			world_streamer_ref.stamp_grass_trail(_prev_grass_chassis_pos, global_position, 0.62, 0.44, 0.04)
+			_prev_grass_chassis_pos = global_position
 
 func _stamp_impact_dent(impact_pos: Vector3, rad_m: float, depth_m: float) -> void:
 	var dm: RefCounted = _get_destruction_manager()
@@ -984,10 +1010,13 @@ func _update_track_surface(delta: float) -> void:
 		if not bool(_cached_track_s_surf.get("paved", false)):
 			if biome_mgr_ref.has_method("get_biome_weights_3d"):
 				_cached_offroad_weights = biome_mgr_ref.get_biome_weights_3d(cur_dir)
+				_cached_offroad_desert = float(biome_mgr_ref.get_desert_factor_3d(cur_dir)) if biome_mgr_ref.has_method("get_desert_factor_3d") else 0.0
 			elif biome_mgr_ref.has_method("get_biome_weights"):
 				_cached_offroad_weights = biome_mgr_ref.get_biome_weights(cur_pos.x, cur_pos.z)
+				_cached_offroad_desert = 0.0
 			else:
 				_cached_offroad_weights = {"jungle": 0.0, "mountain": 0.0, "glacier": 0.0, "foothills": 1.0}
+				_cached_offroad_desert = 0.0
 
 	if bool(_cached_track_s_surf.get("paved", false)):
 		var s_zone: String = str(_cached_track_s_surf.get("zone", "road"))
@@ -1035,9 +1064,14 @@ func _update_track_surface(delta: float) -> void:
 		if speed_kmh > 15.0 and not is_in_air:
 			mud_accumulation = clampf(mud_accumulation + 0.040 * delta, 0.0, 1.0)
 	elif w_foothills > 0.40:
-		surface_friction_factor = 0.95
-		current_surface_name = "Open Rolling Grass"
-		current_track_surface = 1
+		if _cached_offroad_desert >= 0.50:
+			surface_friction_factor = 0.84
+			current_surface_name = "Desert Sand Dunes"
+			current_track_surface = 1
+		else:
+			surface_friction_factor = 0.95
+			current_surface_name = "Open Rolling Grass"
+			current_track_surface = 1
 	elif w_mountain > 0.40:
 		surface_friction_factor = 0.92
 		current_surface_name = "Alpine Mountain Scree"

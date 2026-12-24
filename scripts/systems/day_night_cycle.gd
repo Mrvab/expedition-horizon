@@ -10,6 +10,7 @@ extends Node3D
 @export var day_length_seconds: float = 300.0 # 5 minutes for a full 24h day
 @export var time_of_day: float = 9.5 # 0.0 to 24.0 hours (Starts at morning)
 @export var cycle_active: bool = true
+var world_day: float = 0.0 # Cumulative in-game days elapsed (persisted in meta.json)
 
 @export_group("Nodes")
 @export var sun_light: DirectionalLight3D
@@ -72,7 +73,7 @@ func _setup_environment() -> void:
 		sun_light.name = "SunLight"
 		sun_light.shadow_enabled = true
 		sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		sun_light.directional_shadow_max_distance = 150.0
+		sun_light.directional_shadow_max_distance = 110.0
 		sun_light.light_energy = 1.0
 		add_child(sun_light)
 
@@ -169,7 +170,9 @@ func _process(delta: float) -> void:
 
 	if cycle_active:
 		var hours_per_sec: float = 24.0 / maxf(day_length_seconds, 1.0)
-		time_of_day = fmod(time_of_day + hours_per_sec * delta, 24.0)
+		var d_hours: float = hours_per_sec * delta
+		time_of_day = fmod(time_of_day + d_hours, 24.0)
+		world_day += d_hours / 24.0
 		_emit_time()
 
 	# Keep sky, sun/moon orientation, and clouds aligned at 20Hz or immediately on movement/lightning
@@ -185,6 +188,33 @@ func _process(delta: float) -> void:
 
 func set_time(hours: float) -> void:
 	time_of_day = fmod(hours + 24.0, 24.0)
+	_force_light_sync = true
+	_update_lighting(0.0)
+	_emit_time(true)
+
+func get_world_day() -> float:
+	return world_day
+
+func set_world_day(days: float) -> void:
+	world_day = maxf(0.0, days)
+
+func advance_days(delta_days: float) -> void:
+	if delta_days <= 0.0:
+		return
+	world_day += delta_days
+	time_of_day = fmod(time_of_day + delta_days * 24.0, 24.0)
+	_force_light_sync = true
+	_update_lighting(0.0)
+	_emit_time(true)
+
+## Advances time forward to target_hour while incrementing cumulative world_day accurately.
+func advance_to_time_of_day(target_hour: float) -> void:
+	var norm_target: float = fmod(target_hour + 24.0, 24.0)
+	var delta_h: float = fmod(norm_target - time_of_day + 24.0, 24.0)
+	if delta_h < 0.01:
+		delta_h = 24.0
+	world_day += delta_h / 24.0
+	time_of_day = norm_target
 	_force_light_sync = true
 	_update_lighting(0.0)
 	_emit_time(true)

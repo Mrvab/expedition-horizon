@@ -16,6 +16,8 @@ const TerrainChunkClass = preload("res://scripts/world/terrain_chunk.gd")
 const VegetationSpawnerClass = preload("res://scripts/world/vegetation_spawner.gd")
 const PlanetDestructionClass = preload("res://scripts/world/planet_destruction_manager.gd")
 const SettlementManagerClass = preload("res://scripts/world/settlement_manager.gd")
+const GrassTrailManagerClass = preload("res://scripts/world/grass_trail_manager.gd")
+const LushGrassSystemClass = preload("res://scripts/world/lush_grass_system.gd")
 
 class SphericalChunkWorkerTask:
 	var face: int
@@ -103,12 +105,12 @@ class SubTileBatchWorkerTask:
 
 @export var chunks_per_face: int = 16 # 6 faces * 256 = 1536 sectors (~295m wide each)
 @export var chunk_subdivisions: int = 24 # ~12.2m vertex spacing for far chunks
-@export var detail_distance: float = 250.0
-@export var subtile_unload_distance: float = 330.0
-@export var subtile_high_distance: float = 82.0
-@export var subtile_mid_distance: float = 160.0
-@export var subtile_collision_distance: float = 135.0
-@export var collision_distance: float = 420.0
+@export var detail_distance: float = 210.0
+@export var subtile_unload_distance: float = 270.0
+@export var subtile_high_distance: float = 56.0
+@export var subtile_mid_distance: float = 120.0
+@export var subtile_collision_distance: float = 96.0
+@export var collision_distance: float = 280.0
 @export var vegetation_distance: float = 440.0
 @export var vegetation_unload_distance: float = 580.0
 @export var horizon_cull_distance: float = 1950.0
@@ -118,7 +120,13 @@ class SubTileBatchWorkerTask:
 
 var biome_manager: BiomeManagerClass
 var destruction_manager: PlanetDestructionClass
+var grass_trail_manager: GrassTrailManagerClass
+var lush_grass_system: LushGrassSystemClass
+var day_night_ref: Node = null
+var weather_ref: Node = null
 var target_node: Node3D
+var _pending_trail_tex_tiles: Dictionary = {} # Vector4i -> true
+var _pending_evicted_trail_tiles: Dictionary = {} # Vector4i -> true
 
 var loaded_chunks: Dictionary = {} # Vector3i(face, cx, cy) -> TerrainChunk
 var generation_queue: Array[Vector3i] = []
@@ -151,6 +159,9 @@ var gravity_area: Area3D
 var ocean_sphere: MeshInstance3D
 var settlement_manager: SettlementManagerClass
 var destruction_fx_pool_ref: Node = null
+var ecosystem_sim_ref: RefCounted = null
+var ecosystem_persistence_ref: RefCounted = null
+var _eco_save_accum: float = 0.0
 
 signal chunk_loaded(coord: Vector3i)
 signal biome_changed(new_biome_name: String, weights: Dictionary)
@@ -163,6 +174,8 @@ var _has_streamed_once: bool = false
 func _init() -> void:
 	if not destruction_manager:
 		destruction_manager = PlanetDestructionClass.new(42, "user://planet_save", false)
+	if not grass_trail_manager:
+		grass_trail_manager = GrassTrailManagerClass.new(42, "user://planet_save", false)
 	if not biome_manager:
 		biome_manager = BiomeManagerClass.new(42)
 	biome_manager.set_destruction_manager(destruction_manager)
@@ -171,6 +184,9 @@ func load_persisted_world(p_save_dir: String = "user://planet_save") -> int:
 	destruction_manager.save_dir = p_save_dir
 	destruction_manager.persistence_enabled = true
 	var loaded_seed: int = destruction_manager.load_world_state()
+	grass_trail_manager.save_dir = p_save_dir
+	grass_trail_manager.persistence_enabled = true
+	grass_trail_manager.load_world_state(loaded_seed)
 	if biome_manager.world_seed != loaded_seed:
 		biome_manager.set_seed(loaded_seed)
 	biome_manager.set_destruction_manager(destruction_manager)
@@ -186,11 +202,57 @@ func _ready() -> void:
 	_setup_gravity_area()
 	_setup_ocean_sphere()
 	_setup_settlement_manager()
+	_setup_lush_grass_system()
+
+func _setup_lush_grass_system() -> void:
+	if lush_grass_system:
+		return
+	lush_grass_system = LushGrassSystemClass.new()
+	lush_grass_system.name = "LushGrassSystem"
+	lush_grass_system.setup_refs(self, biome_manager, grass_trail_manager)
+	add_child(lush_grass_system)
+
+func set_runtime_refs(dn: Node, ws_weather: Node, pm: Node, pc: Node3D, veh: Node3D) -> void:
+	day_night_ref = dn
+	weather_ref = ws_weather
+	if lush_grass_system:
+		lush_grass_system.set_runtime_refs(dn, ws_weather, pm, pc, veh)
+
+func get_current_world_day() -> float:
+	if day_night_ref != null and day_night_ref.has_method("get_world_day"):
+		return float(day_night_ref.get_world_day())
+	return destruction_manager.get_world_day() if destruction_manager != null else 0.0
+
+func _is_rain_active() -> bool:
+	if weather_ref == null:
+		return false
+	if weather_ref.has_method("get_local_rain_intensity"):
+		return float(weather_ref.get_local_rain_intensity()) > 0.25
+	return int(weather_ref.get("current_weather")) == 1
+
+func stamp_grass_trail(prev_pos: Vector3, cur_pos: Vector3, half_width_m: float, trample_target: float, wear_add: float) -> void:
+	if grass_trail_manager == null:
+		return
+	var rain_mult: float = grass_trail_manager.rain_growth_multiplier if _is_rain_active() else 1.0
+	grass_trail_manager.stamp_grass_segment(prev_pos, cur_pos, half_width_m, trample_target, wear_add, get_current_world_day(), biome_manager, rain_mult)
+
+func stamp_grass_blast(world_pos: Vector3, radius_m: float) -> void:
+	if grass_trail_manager == null:
+		return
+	grass_trail_manager.stamp_grass_blast(world_pos, radius_m, get_current_world_day())
+
+func stamp_grass_spawn_clear(world_pos: Vector3, half_ext_x: float, half_ext_z: float, fwd: Vector3, right: Vector3) -> void:
+	if grass_trail_manager == null:
+		return
+	grass_trail_manager.stamp_spawn_clear(world_pos, half_ext_x, half_ext_z, fwd, right, get_current_world_day(), biome_manager)
 
 func _exit_tree() -> void:
 	_wait_all_workers()
 	if destruction_manager and destruction_manager.persistence_enabled:
+		destruction_manager.set_world_day(get_current_world_day())
 		destruction_manager.flush_all_dirty()
+	if grass_trail_manager and grass_trail_manager.persistence_enabled:
+		grass_trail_manager.flush_all_dirty()
 
 func _wait_all_workers() -> void:
 	for tid in active_tasks.keys():
@@ -278,16 +340,16 @@ func _process(delta: float) -> void:
 	if not _has_streamed_once or p_pos.distance_squared_to(_last_stream_pos) > 150.0 * 150.0:
 		update_streaming(false)
 
-	# 1. Process chunk, vegetation, and sub-tile generation queues under unified 7.5ms frame budget
+	# 1. Process chunk, vegetation, and sub-tile generation queues under unified 2.8ms frame budget
 	var work_start_us: int = Time.get_ticks_usec()
 	if _defer_bg_streaming_ticks > 0:
 		_defer_bg_streaming_ticks -= 1
 	else:
 		_process_generation_queue()
-		if (Time.get_ticks_usec() - work_start_us) < 4000:
+		if (Time.get_ticks_usec() - work_start_us) < 2000:
 			_process_veg_upgrade_queue()
 		_process_subtile_worker_queue()
-		if (Time.get_ticks_usec() - work_start_us) < 7500:
+		if (Time.get_ticks_usec() - work_start_us) < 2800:
 			_process_subtile_preparing_queue(p_pos, work_start_us)
 
 	# 2. Consume destruction dirty notifications and apply budgeted updates
@@ -309,7 +371,7 @@ func _process(delta: float) -> void:
 		_lod_refresh_accum = 0.0
 
 	var to_unload: Array[Vector3i] = []
-	var macro_shadow_sq: float = 240.0 * 240.0
+	var water_cull_sq: float = 650.0 * 650.0
 	for key in loaded_chunks.keys():
 		var ch: TerrainChunkClass = loaded_chunks[key]
 		var d_sq: float = ch.chunk_center_world.distance_squared_to(p_pos)
@@ -355,13 +417,11 @@ func _process(delta: float) -> void:
 			if ch.has_vegetation:
 				ch.clear_vegetation_keep_landmarks()
 
-		# Horizon culling & close macro shadow casting
+		# Horizon culling & chunk water culling beyond 650m (GlobalOceanSphere covers horizon)
 		var is_vis: bool = (d_sq <= cull_dist_sq)
 		ch.visible = is_vis
-		if is_vis and ch.mesh_instance and ch.lod_mode != TerrainChunkClass.LODMode.SUBTILED:
-			var want_shadow: int = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if d_sq <= macro_shadow_sq else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			if ch.mesh_instance.cast_shadow != want_shadow:
-				ch.mesh_instance.cast_shadow = want_shadow
+		if ch.water_mesh_instance:
+			ch.water_mesh_instance.visible = (ch.has_water_surface and is_vis and d_sq <= water_cull_sq)
 
 	for ukey in to_unload:
 		_preparing_subtile_chunks.erase(ukey)
@@ -374,12 +434,31 @@ func _process(delta: float) -> void:
 	if settlement_manager:
 		settlement_manager.update_streaming(p_pos, false)
 
+	# 4b. Update Lush Grass System, lazy multi-day trail regrowth, and budgeted GPU trail uploads
+	var now_day: float = get_current_world_day()
+	var is_raining: bool = _is_rain_active()
+	var rain_mult: float = grass_trail_manager.rain_growth_multiplier if (grass_trail_manager and is_raining) else 1.0
+	if lush_grass_system:
+		lush_grass_system.update_frame(delta, p_pos, now_day, rain_mult)
+		if grass_trail_manager:
+			grass_trail_manager.tick_visible_regrowth(delta, lush_grass_system.get_active_tile_keys(), now_day, is_raining)
+	_flush_dirty_grass_trail_textures(now_day, rain_mult, 4)
+
 	# 5. Incremental disk persistence (amortized, zero frame spikes)
 	if destruction_manager and destruction_manager.persistence_enabled:
 		_autosave_accum += delta
 		if _autosave_accum >= 1.5:
 			_autosave_accum = 0.0
+			destruction_manager.set_world_day(now_day)
 			destruction_manager.save_dirty_chunks(2)
+			if grass_trail_manager and grass_trail_manager.persistence_enabled:
+				grass_trail_manager.save_dirty_chunks(2)
+	if ecosystem_persistence_ref != null and ecosystem_sim_ref != null and ecosystem_sim_ref.is_dirty():
+		_eco_save_accum += delta
+		if _eco_save_accum >= 15.0:
+			_eco_save_accum = 0.0
+			ecosystem_sim_ref.clear_dirty()
+			ecosystem_persistence_ref.save_async(ecosystem_sim_ref)
 
 	# 5. Biome notification check (throttled to 4 Hz or >3m move)
 	_biome_check_accum += delta
@@ -451,6 +530,8 @@ func update_streaming(immediate: bool = false) -> void:
 				ch.apply_vegetation_only(vdata)
 		if settlement_manager:
 			settlement_manager.update_streaming(p_pos, true)
+		if lush_grass_system:
+			lush_grass_system.force_reconcile(p_pos, true)
 
 func _macro_subs_for_chunk(coord: Vector3i, _dist_est: float) -> int:
 	if destruction_manager and destruction_manager.get_macro_chunk_max_delta(coord.x, coord.y, coord.z) > 0.2:
@@ -605,19 +686,20 @@ func _process_subtile_worker_queue() -> void:
 			_preparing_subtile_chunks.erase(task.key)
 		applied_batches += 1
 
-## Builds async subtile meshes (<= 4/frame) and BVH colliders (<= 1/frame) closest to focus_pos first
+## Builds async subtile meshes (<= 1 high-res or <= 2 mid/low per frame) and BVH colliders (<= 1/frame) closest to focus_pos first
 ## while keeping macro mesh & collision active so driving never hits a multi-collider stall or missing underfoot collider.
 func _process_subtile_preparing_queue(focus_pos: Vector3, work_start_us: int = 0) -> void:
 	if _preparing_subtile_chunks.is_empty():
 		return
 	if work_start_us == 0:
 		work_start_us = Time.get_ticks_usec()
-	var mesh_budget: int = 4
+	var budget_us: int = 2800
+	var mesh_budget: int = 2
 	var col_budget: int = 1
 	var ran_any: bool = false
 	var checked_keys: Dictionary = {}
 	while mesh_budget > 0 and checked_keys.size() < _preparing_subtile_chunks.size():
-		if ran_any and (Time.get_ticks_usec() - work_start_us) >= 7500:
+		if ran_any and (Time.get_ticks_usec() - work_start_us) >= budget_us:
 			break
 		var key: Vector3i = Vector3i(-1, -1, -1)
 		var best_d_sq: float = 1e30
@@ -660,7 +742,7 @@ func _process_subtile_preparing_queue(focus_pos: Vector3, work_start_us: int = 0
 		var idx: int = 0
 		var time_exceeded: bool = false
 		while idx < pending_arr.size() and mesh_budget > 0:
-			if ran_any and (Time.get_ticks_usec() - work_start_us) >= 7500:
+			if ran_any and (Time.get_ticks_usec() - work_start_us) >= budget_us:
 				time_exceeded = true
 				break
 			var tile_idx: int = pending_arr[idx]
@@ -679,7 +761,8 @@ func _process_subtile_preparing_queue(focus_pos: Vector3, work_start_us: int = 0
 			var target_s: int = _desired_subtile_subs(d, not snap.is_empty())
 			var edge_segs: Vector4i = _get_subtile_edge_segs(key.x, key.y, key.z, sx, sy)
 			ch.rebuild_subtile(sx, sy, target_s, edge_segs, snap, need_col, not snap.is_empty(), true)
-			mesh_budget -= 1
+			_bind_existing_trail_to_subtile(ch, key.x, key.y, key.z, sx, sy)
+			mesh_budget -= (2 if target_s >= 48 else 1)
 			ran_any = true
 			if need_col:
 				col_budget -= 1
@@ -717,6 +800,7 @@ func _rebuild_all_subtiles_for_chunk(key: Vector3i, ch: TerrainChunkClass, focus
 			var edge_segs: Vector4i = _get_subtile_edge_segs(key.x, key.y, key.z, sx, sy)
 			var need_col: bool = (d <= subtile_collision_distance)
 			ch.rebuild_subtile(sx, sy, target_s, edge_segs, snap, need_col, not snap.is_empty(), true)
+			_bind_existing_trail_to_subtile(ch, key.x, key.y, key.z, sx, sy)
 	# Re-stitch adjacent macro/subtiled chunks along shared borders
 	_mark_chunk_border_neighbors_dirty(key)
 
@@ -807,7 +891,7 @@ func _pull_destruction_dirty_updates() -> void:
 		_pending_macro_rebuilds[ck] = true
 
 func _process_budgeted_deform_updates(delta: float, focus_pos: Vector3, work_start_us: int = 0) -> void:
-	var budget_us: int = 7500
+	var budget_us: int = 2800
 	if work_start_us == 0:
 		work_start_us = Time.get_ticks_usec()
 	# 1. Texture updates (<= 4 per frame, respects work budget)
@@ -830,12 +914,12 @@ func _process_budgeted_deform_updates(delta: float, focus_pos: Vector3, work_sta
 					ch.rebuild_subtile(sx, sy, st.current_subs if st.current_subs > 0 else st.base_subs, edge_segs, snap, st.col_active, true, false)
 			t_count += 1
 
-	# 2. Visual mesh updates (up to 4 per frame within work budget so LOD/border re-stitches finish promptly without spikes)
+	# 2. Visual mesh updates (up to 2 per frame within 2.8ms work budget so LOD/border re-stitches finish promptly without spikes)
 	if not _pending_mesh_tiles.is_empty() and (Time.get_ticks_usec() - work_start_us) < budget_us:
 		var m_count: int = 0
 		var m_keys: Array = _pending_mesh_tiles.keys()
 		for tk in m_keys:
-			if m_count >= 4 or (m_count >= 1 and (Time.get_ticks_usec() - work_start_us) >= budget_us):
+			if m_count >= 2 or (m_count >= 1 and (Time.get_ticks_usec() - work_start_us) >= budget_us):
 				break
 			_pending_mesh_tiles.erase(tk)
 			var c_key := Vector3i(tk.x, tk.y, tk.z)
@@ -931,20 +1015,34 @@ func apply_immediate_deform_result(deform_res: Dictionary) -> void:
 	_defer_bg_streaming_ticks = 2
 	# Clear duplicates from pending queues for tiles we rebuild right now
 	var focus_pos: Vector3 = target_node.global_position if (target_node and is_instance_valid(target_node)) else Vector3.ZERO
-	var sub_list: Array = deform_res.get("affected_subtiles", [])
+	var sub_list: Array = deform_res.get("affected_subtiles", []).duplicate()
 	var chk_list: Array = deform_res.get("affected_chunks", [])
+	if sub_list.size() > 1:
+		sub_list.sort_custom(func(a_var, b_var) -> bool:
+			var a_tk: Vector4i = a_var
+			var b_tk: Vector4i = b_var
+			var a_ch: TerrainChunkClass = loaded_chunks.get(Vector3i(a_tk.x, a_tk.y, a_tk.z), null)
+			var b_ch: TerrainChunkClass = loaded_chunks.get(Vector3i(b_tk.x, b_tk.y, b_tk.z), null)
+			var a_d: float = a_ch.get_subtile_center_approx(a_tk.w / 8, a_tk.w % 8).distance_squared_to(focus_pos) if a_ch != null else 1e30
+			var b_d: float = b_ch.get_subtile_center_approx(b_tk.w / 8, b_tk.w % 8).distance_squared_to(focus_pos) if b_ch != null else 1e30
+			return a_d < b_d
+		)
+	var imm_mesh_budget: int = 1
 	var col_imm_budget: int = 1
 
 	for tk_var in sub_list:
 		var tk: Vector4i = tk_var
-		_pending_tex_tiles.erase(tk)
-		_pending_mesh_tiles.erase(tk)
-		_pending_col_tiles.erase(tk)
 		var c_key := Vector3i(tk.x, tk.y, tk.z)
 		var ch: TerrainChunkClass = loaded_chunks.get(c_key, null)
 		if ch == null:
+			_pending_tex_tiles.erase(tk)
+			_pending_mesh_tiles.erase(tk)
+			_pending_col_tiles.erase(tk)
 			continue
 		if not ch.subtiles_visible:
+			_pending_tex_tiles.erase(tk)
+			_pending_mesh_tiles.erase(tk)
+			_pending_col_tiles.erase(tk)
 			if ch.chunk_center_world.distance_to(focus_pos) <= detail_distance * 1.15:
 				_request_chunk_subtile_expansion(c_key, ch, focus_pos)
 			continue
@@ -952,6 +1050,9 @@ func apply_immediate_deform_result(deform_res: Dictionary) -> void:
 		var sy: int = tk.w % 8
 		var st: TerrainChunkClass.SubTileData = ch.get_or_create_subtile(sx, sy)
 		if not st.base_ready:
+			_pending_tex_tiles.erase(tk)
+			_pending_mesh_tiles.erase(tk)
+			_pending_col_tiles.erase(tk)
 			# Not ready yet: queue async worker build instead of stalling main thread
 			if not subtile_active_tiles.has(tk) and subtile_active_tasks.size() < 3:
 				subtile_active_tiles[tk] = true
@@ -959,15 +1060,25 @@ func apply_immediate_deform_result(deform_res: Dictionary) -> void:
 				var btid: int = WorkerThreadPool.add_task(btask.run)
 				subtile_active_tasks[btid] = btask
 			continue
-		var imm_subs: int = st.base_subs
 		if st.base_subs < 48 and not subtile_active_tiles.has(tk) and subtile_active_tasks.size() < 3:
 			subtile_active_tiles[tk] = true
 			var utask_imm := SubTileBatchWorkerTask.new(c_key, chunks_per_face, biome_manager, [Vector3i(sx, sy, 48)])
 			var utid_imm: int = WorkerThreadPool.add_task(utask_imm.run)
 			subtile_active_tasks[utid_imm] = utask_imm
+		var want_col: bool = (st.center_world.distance_to(focus_pos) <= subtile_collision_distance)
+		if imm_mesh_budget <= 0:
+			_pending_tex_tiles[tk] = true
+			_pending_mesh_tiles[tk] = true
+			if want_col:
+				_pending_col_tiles[tk] = true
+			continue
+		_pending_tex_tiles.erase(tk)
+		_pending_mesh_tiles.erase(tk)
+		_pending_col_tiles.erase(tk)
+		imm_mesh_budget -= 1
+		var imm_subs: int = st.base_subs
 		var snap: Dictionary = destruction_manager.get_subtile_snapshot(tk.x, tk.y, tk.z, sx, sy)
 		var edge_segs: Vector4i = _get_subtile_edge_segs(tk.x, tk.y, tk.z, sx, sy)
-		var want_col: bool = (st.center_world.distance_to(focus_pos) <= subtile_collision_distance)
 		var build_col_now: bool = want_col and col_imm_budget > 0
 		if build_col_now:
 			col_imm_budget -= 1
@@ -1017,6 +1128,52 @@ func destroy_vegetation_at_point(world_pos: Vector3, search_rad: float = 2.0) ->
 				return res
 	return {}
 
+func _bind_existing_trail_to_subtile(ch: TerrainChunkClass, f_idx: int, cx: int, cy: int, sx: int, sy: int) -> void:
+	if grass_trail_manager == null or not grass_trail_manager.has_tile(f_idx, cx, cy, sx, sy):
+		return
+	var rain_mult: float = grass_trail_manager.rain_growth_multiplier if _is_rain_active() else 1.0
+	var rgba: PackedByteArray = grass_trail_manager.get_tile_rgba(f_idx, cx, cy, sx, sy, get_current_world_day(), rain_mult)
+	if rgba.size() == GrassTrailManagerClass.TEX_BYTE_LEN:
+		ch.apply_subtile_trail_tex(sx, sy, rgba)
+
+func _flush_dirty_grass_trail_textures(now_day: float, rain_mult: float, max_uploads: int) -> void:
+	if grass_trail_manager == null:
+		return
+	var updates: Dictionary = grass_trail_manager.consume_dirty_tex_updates()
+	for tk_d in updates["dirty"]:
+		_pending_evicted_trail_tiles.erase(tk_d)
+		_pending_trail_tex_tiles[tk_d] = true
+	for tk_e in updates["evicted"]:
+		_pending_trail_tex_tiles.erase(tk_e)
+		_pending_evicted_trail_tiles[tk_e] = true
+
+	var done: int = 0
+	for tk_ev in _pending_evicted_trail_tiles.keys().duplicate():
+		if done >= max_uploads:
+			break
+		_pending_evicted_trail_tiles.erase(tk_ev)
+		var empty_buf := PackedByteArray()
+		if lush_grass_system:
+			lush_grass_system.apply_trail_tex_update(tk_ev, empty_buf)
+		var ech: TerrainChunkClass = loaded_chunks.get(Vector3i(tk_ev.x, tk_ev.y, tk_ev.z), null)
+		if ech != null and ech.subtiles_visible:
+			ech.apply_subtile_trail_tex(tk_ev.w / 8, tk_ev.w % 8, empty_buf)
+		done += 1
+
+	for tk in _pending_trail_tex_tiles.keys().duplicate():
+		if done >= max_uploads:
+			break
+		_pending_trail_tex_tiles.erase(tk)
+		var sx: int = tk.w / 8
+		var sy: int = tk.w % 8
+		var rgba: PackedByteArray = grass_trail_manager.get_tile_rgba(tk.x, tk.y, tk.z, sx, sy, now_day, rain_mult)
+		if lush_grass_system:
+			lush_grass_system.apply_trail_tex_update(tk, rgba)
+		var ch: TerrainChunkClass = loaded_chunks.get(Vector3i(tk.x, tk.y, tk.z), null)
+		if ch != null and ch.subtiles_visible:
+			ch.apply_subtile_trail_tex(sx, sy, rgba)
+		done += 1
+
 ## Regenerates the current planet by clearing all deformations and rebuilding loaded chunks cleanly.
 func regenerate_current_planet() -> void:
 	_wait_all_workers()
@@ -1024,8 +1181,16 @@ func regenerate_current_planet() -> void:
 	_pending_mesh_tiles.clear()
 	_pending_col_tiles.clear()
 	_pending_macro_rebuilds.clear()
+	_pending_trail_tex_tiles.clear()
+	_pending_evicted_trail_tiles.clear()
 	if destruction_manager:
 		destruction_manager.clear_all_deformations(biome_manager.world_seed)
+	if grass_trail_manager:
+		grass_trail_manager.clear_all(biome_manager.world_seed)
+	if lush_grass_system:
+		lush_grass_system.clear_all()
+	if day_night_ref and day_night_ref.has_method("set_world_day"):
+		day_night_ref.set_world_day(0.0)
 	if settlement_manager:
 		settlement_manager.clear_all()
 
@@ -1047,6 +1212,8 @@ func regenerate_current_planet() -> void:
 			_request_chunk_subtile_expansion(c_key, ch, p_pos)
 	if settlement_manager:
 		settlement_manager.update_streaming(p_pos, true)
+	if lush_grass_system:
+		lush_grass_system.force_reconcile(p_pos, true)
 
 ## Clears all chunks and regenerates the entire planet with a new random seed.
 func reset_world_for_new_seed(new_seed: int) -> void:
@@ -1056,6 +1223,8 @@ func reset_world_for_new_seed(new_seed: int) -> void:
 	_pending_mesh_tiles.clear()
 	_pending_col_tiles.clear()
 	_pending_macro_rebuilds.clear()
+	_pending_trail_tex_tiles.clear()
+	_pending_evicted_trail_tiles.clear()
 	_has_streamed_once = false
 	last_reported_biome = -1
 	if settlement_manager:
@@ -1069,6 +1238,12 @@ func reset_world_for_new_seed(new_seed: int) -> void:
 
 	if destruction_manager:
 		destruction_manager.clear_all_deformations(new_seed)
+	if grass_trail_manager:
+		grass_trail_manager.clear_all(new_seed)
+	if lush_grass_system:
+		lush_grass_system.clear_all()
+	if day_night_ref and day_night_ref.has_method("set_world_day"):
+		day_night_ref.set_world_day(0.0)
 	if biome_manager:
 		biome_manager.set_seed(new_seed)
 		biome_manager.set_destruction_manager(destruction_manager)

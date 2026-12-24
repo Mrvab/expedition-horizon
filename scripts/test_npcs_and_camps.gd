@@ -60,7 +60,7 @@ func _run() -> void:
 		_check(npc.anim_player != null, "AnimationPlayer missing on %s" % mc["key"])
 		_check(npc.skeleton != null, "Skeleton3D missing on %s" % mc["key"])
 		_check(npc.skeleton.get_bone_count() >= 50, "Skeleton bone count too low on %s: %d" % [mc["key"], npc.skeleton.get_bone_count()])
-		_check(npc.anim_player.callback_mode_process == AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS, "AnimationPlayer must tick on physics step")
+		_check(npc.anim_player.callback_mode_process == AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE, "AnimationPlayer must tick on idle step")
 		_check(npc.skeleton.find_bone("mixamorig_RightHand") >= 0, "mixamorig_RightHand missing on %s" % mc["key"])
 		for aname in EXPECTED_LOOPS:
 			_check(npc.anim_player.has_animation(aname), "Missing loop clip %s on %s" % [aname, mc["key"]])
@@ -105,7 +105,7 @@ func _run() -> void:
 	_check(bm.PLANET_LANDMARKS.size() == 16, "Canonical PLANET_LANDMARKS size must stay 16")
 
 	var camps: Array = bm.get_looter_camps()
-	_check(camps.size() == 8, "Expected 8 biome looter camps, got %d" % camps.size())
+	_check(camps.size() == 16, "Expected 16 biome looter camps, got %d" % camps.size())
 	var biome_counts: Dictionary = {}
 	var start_dir: Vector3 = bm.get_scenic_start_location().normalized()
 	for cp in camps:
@@ -117,8 +117,8 @@ func _run() -> void:
 		var h: float = bm.get_height_3d(cdir)
 		_check(h > BiomeManagerClass.WATER_LEVEL + 2.0, "Camp %s is underwater/too low (%.2fm)" % [cp["id"], h])
 	for req_b in ["jungle", "foothills", "mountain", "glacier"]:
-		_check(int(biome_counts.get(req_b, 0)) == 2, "Biome %s must have 2 looter camps, got %d" % [req_b, int(biome_counts.get(req_b, 0))])
-	print("  ✓ Verified 8 Looter Camps across all 4 biomes (%s)" % [biome_counts])
+		_check(int(biome_counts.get(req_b, 0)) == 4, "Biome %s must have 4 looter camps, got %d" % [req_b, int(biome_counts.get(req_b, 0))])
+	print("  ✓ Verified 16 Looter Camps across all 4 biomes (%s)" % [biome_counts])
 
 	# Freeze wild zombie spawning for deterministic AI behavior tests first
 	zm.clear_all_zombies()
@@ -226,7 +226,7 @@ func _run() -> void:
 
 	_check(sm.active_camps.has(test_camp["id"]), "SettlementManager must stream in nearby Looter Camp props")
 	var camp_looter_cnt: int = nm.get_living_npc_count(NPCCharacterClass.NPCType.LOOTER)
-	_check(camp_looter_cnt == 4, "Each active Looter Camp must spawn 4 Looters, got %d" % camp_looter_cnt)
+	_check(camp_looter_cnt == 5, "Each active Looter Camp must spawn 5 Looters, got %d" % camp_looter_cnt)
 
 	pc.restore_full_health()
 	pc.set("_hurt_invuln_timer", 0.0)
@@ -242,7 +242,7 @@ func _run() -> void:
 		if pc.current_health < hp_before_looter:
 			break
 	_check(pc.current_health < hp_before_looter, "Looters must attack player on sight inside their camp")
-	print("  ✓ Camp '%s' streamed props + 4 Looters who attacked player on sight!" % test_camp["name"])
+	print("  ✓ Camp '%s' streamed props + 5 Looters who attacked player on sight!" % test_camp["name"])
 
 	# Verify Looter <-> Neutral mutual hostility flag
 	var dummy_neu: NPCCharacterClass = nm.spawn_npc(NPCCharacterClass.NPCType.NEUTRAL, pc.global_position + approach_dir * 0.0, WeaponCatalogClass.WeaponId.FIRE_AXE)

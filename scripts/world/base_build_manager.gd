@@ -537,7 +537,10 @@ func interact_with_module(mod: BuildableModuleClass, player_ref, day_night_ref, 
 			if day_night_ref != null and day_night_ref.get("time_of_day") != null:
 				var tod: float = float(day_night_ref.time_of_day)
 				if tod >= 18.0 or tod < 6.4:
-					day_night_ref.set_time(6.75)
+					if day_night_ref.has_method("advance_to_time_of_day"):
+						day_night_ref.advance_to_time_of_day(6.75)
+					else:
+						day_night_ref.set_time(6.75)
 					dawn_skipped = true
 			if zombie_mgr_ref != null and zombie_mgr_ref.has_method("clear_safehouse_perimeter"):
 				zombie_mgr_ref.clear_safehouse_perimeter(mod.global_position, 42.0)

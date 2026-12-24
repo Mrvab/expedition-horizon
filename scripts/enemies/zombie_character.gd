@@ -91,6 +91,12 @@ var target_node: Node3D = null
 var vehicle_target: Node3D = null
 var audio_mgr_ref: Node = null
 var npc_mgr_ref: Node = null
+var wildlife_mgr_ref: Node = null
+var perf_monitor_ref: Node = null
+var weather_ref: Node = null
+var group_id: int = -1
+var member_id: int = -1
+var eco_target_dir: Vector3 = Vector3.ZERO
 
 var ai_state: AIState = AIState.IDLE
 var _siege_cooldown: float = 0.0
@@ -129,6 +135,14 @@ var _ground_query_timer: float = 0.0
 var _cached_ground_pos: Vector3 = Vector3(999999, 999999, 999999)
 var _cached_ground_h: float = 0.0
 var _dead_settled: bool = false
+var _lod_phase: int = 0
+var _avoid_water_timer: float = 0.0
+var _avoid_water_pos: Vector3 = Vector3(999999, 999999, 999999)
+var _avoid_water_in_dir: Vector3 = Vector3.ZERO
+var _avoid_water_out_dir: Vector3 = Vector3.ZERO
+var _zombie_meshes: Array[MeshInstance3D] = []
+var _shadow_lod_timer: float = 0.0
+var _shadows_enabled: bool = true
 
 static var _scene_cache: Dictionary = {}
 
@@ -157,8 +171,10 @@ func _ready() -> void:
 	floor_stop_on_slope = true
 	floor_constant_speed = true
 	safe_margin = 0.02
+	max_slides = 4
 	collision_layer = 2
 	collision_mask = 1
+	_lod_phase = absi(get_instance_id()) & 1
 
 	_apply_variant_config()
 	_wander_timer = randf_range(0.6, 2.8)
@@ -167,6 +183,9 @@ func _ready() -> void:
 
 func reset_for_pool_spawn(v: ZombieVariant, world_pos: Vector3, face_dir: Vector3) -> void:
 	variant = v
+	group_id = -1
+	member_id = -1
+	eco_target_dir = Vector3.ZERO
 	ai_paused = false
 	_dead_settled = false
 	_cached_target = null
@@ -179,6 +198,10 @@ func reset_for_pool_spawn(v: ZombieVariant, world_pos: Vector3, face_dir: Vector
 	_attack_hit_applied = false
 	_cached_ground_pos = Vector3(999999, 999999, 999999)
 	_ground_query_timer = 0.0
+	_avoid_water_timer = 0.0
+	_avoid_water_pos = Vector3(999999, 999999, 999999)
+	_shadow_lod_timer = 0.0
+	_lod_phase = randi() & 1
 	velocity = Vector3.ZERO
 	if _built_variant != int(v):
 		_apply_variant_config()
@@ -253,6 +276,8 @@ func _ensure_visual_model(model_path: String) -> void:
 		_scene_cache[model_path] = scn
 
 	model_instance = null
+	_zombie_meshes.clear()
+	_shadows_enabled = true
 	if scn:
 		model_instance = scn.instantiate() as Node3D
 		model_instance.name = "ZombieModel"
@@ -264,6 +289,7 @@ func _ensure_visual_model(model_path: String) -> void:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			mi.visibility_range_end = 155.0
 			mi.visibility_range_end_margin = 10.0
+			_zombie_meshes.append(mi)
 	else:
 		anim_player = null
 		skeleton = null
@@ -271,7 +297,7 @@ func _ensure_visual_model(model_path: String) -> void:
 func _configure_animations() -> void:
 	if not anim_player:
 		return
-	anim_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS
+	anim_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
 
 	for anim_name in LOOPING_ANIMS:
 		if anim_player.has_animation(anim_name):
@@ -377,8 +403,48 @@ func _start_attack() -> void:
 	if audio_mgr_ref and audio_mgr_ref.has_method("play_zombie_attack_sfx"):
 		audio_mgr_ref.play_zombie_attack_sfx(int(variant), global_position)
 
+func _get_focus_position() -> Vector3:
+	if target_node and is_instance_valid(target_node) and target_node.get("is_active_on_foot") == true:
+		return target_node.global_position
+	if vehicle_target and is_instance_valid(vehicle_target):
+		return vehicle_target.global_position
+	if target_node and is_instance_valid(target_node):
+		return target_node.global_position
+	return global_position
+
 func _physics_process(delta: float) -> void:
 	var pos: Vector3 = global_position
+	var dist_focus_sq: float = pos.distance_squared_to(_get_focus_position())
+
+	_shadow_lod_timer -= delta
+	if _shadow_lod_timer <= 0.0:
+		_shadow_lod_timer = 0.35
+		var shadow_lim: float = float(perf_monitor_ref.get_actor_shadow_dist_m()) if (perf_monitor_ref and is_instance_valid(perf_monitor_ref) and perf_monitor_ref.has_method("get_actor_shadow_dist_m")) else 50.0
+		var want_shadows: bool = (shadow_lim > 0.1 and dist_focus_sq <= shadow_lim * shadow_lim)
+		if want_shadows != _shadows_enabled:
+			_shadows_enabled = want_shadows
+			var s_mode: int = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if want_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			for mi in _zombie_meshes:
+				if is_instance_valid(mi):
+					mi.cast_shadow = s_mode
+
+	var anim_lod_lim: float = float(perf_monitor_ref.get_actor_anim_lod_dist_m()) if (perf_monitor_ref and is_instance_valid(perf_monitor_ref) and perf_monitor_ref.has_method("get_actor_anim_lod_dist_m")) else 45.0
+	var behind_cam: bool = false
+	if dist_focus_sq > 18.0 * 18.0 and is_inside_tree():
+		var vp := get_viewport()
+		var cam := vp.get_camera_3d() if vp else null
+		if cam:
+			behind_cam = (-cam.global_transform.basis.z).dot((pos - cam.global_position).normalized()) < -0.25
+
+	if (behind_cam or dist_focus_sq > anim_lod_lim * anim_lod_lim) and not (ai_state in [AIState.ATTACK, AIState.HIT_STUN, AIState.DEAD]):
+		if anim_player and anim_player.active:
+			anim_player.active = false
+		if (Engine.get_physics_frames() & 3) != (_lod_phase & 3):
+			return
+		delta *= 4.0
+	elif anim_player and not anim_player.active:
+		anim_player.active = true
+
 	var planet_up: Vector3 = pos.normalized() if pos.length_squared() > 1.0 else Vector3.UP
 	up_direction = planet_up
 
@@ -388,6 +454,7 @@ func _physics_process(delta: float) -> void:
 	_target_resolve_timer = maxf(0.0, _target_resolve_timer - delta)
 	_siege_ray_timer = maxf(0.0, _siege_ray_timer - delta)
 	_ground_query_timer = maxf(0.0, _ground_query_timer - delta)
+	_avoid_water_timer = maxf(0.0, _avoid_water_timer - delta)
 
 	if ai_state == AIState.DEAD:
 		dead_elapsed += delta
@@ -457,7 +524,11 @@ func _physics_process(delta: float) -> void:
 		if dist_to_target > 0.01:
 			dir_to_target = tang_vec / dist_to_target
 
-	var effective_detect: float = detection_radius * (1.28 if is_night_alert else 1.0)
+	var storm_mask: float = 1.0
+	if weather_ref and is_instance_valid(weather_ref) and weather_ref.has_method("get_local_rain_intensity"):
+		if float(weather_ref.get_local_rain_intensity()) > 0.50 or float(weather_ref.get_local_snow_intensity()) > 0.50:
+			storm_mask = 0.75
+	var effective_detect: float = detection_radius * (1.28 if is_night_alert else 1.0) * storm_mask
 	var is_vehicle_focus: bool = (active_target != null and active_target == vehicle_target)
 	var eff_attack_range: float = float(cfg["attack_range"]) + (1.25 if is_vehicle_focus else 0.0)
 
@@ -563,9 +634,15 @@ func _physics_process(delta: float) -> void:
 	else:
 		v_radial -= gravity_accel * delta
 
-	velocity = v_tang + planet_up * v_radial
-	move_and_slide()
-	if ai_state in [AIState.CHASE, AIState.ATTACK] and _siege_cooldown <= 0.0:
+	var did_slide: bool = false
+	if ai_state == AIState.IDLE and on_ground and desired_vel.length_squared() < 0.001 and v_tang.length_squared() < 0.002:
+		v_tang = Vector3.ZERO
+		velocity = planet_up * v_radial
+	else:
+		velocity = v_tang + planet_up * v_radial
+		move_and_slide()
+		did_slide = true
+	if did_slide and ai_state in [AIState.CHASE, AIState.ATTACK] and _siege_cooldown <= 0.0:
 		_check_barricade_siege(delta, cfg)
 	_clamp_to_terrain(planet_r, has_terrain_query)
 	_update_locomotion_animation(v_tang.length(), cfg)
@@ -576,7 +653,8 @@ func _check_barricade_siege(_delta: float, cfg: Dictionary) -> void:
 	var target_mod = null
 	var hit_point: Vector3 = global_position
 	var hit_dir: Vector3 = (-global_transform.basis.z).normalized()
-	for idx in range(get_slide_collision_count()):
+	var slide_count: int = get_slide_collision_count()
+	for idx in range(slide_count):
 		var col := get_slide_collision(idx)
 		if col == null:
 			continue
@@ -589,23 +667,30 @@ func _check_barricade_siege(_delta: float, cfg: Dictionary) -> void:
 				break
 
 	if target_mod == null and _siege_ray_timer <= 0.0:
-		_siege_ray_timer = 0.25
-		var space := get_world_3d().direct_space_state
-		if space != null:
-			var up_n: Vector3 = global_position.normalized()
-			var eye_p: Vector3 = global_position + up_n * 0.78
-			var fwd_d: Vector3 = (-global_transform.basis.z - up_n * (-global_transform.basis.z).dot(up_n)).normalized()
-			if fwd_d.length_squared() > 0.1:
-				var q := PhysicsRayQueryParameters3D.create(eye_p, eye_p + fwd_d * 1.65, 1)
-				q.exclude = [get_rid()]
-				var r_hit := space.intersect_ray(q)
-				if not r_hit.is_empty():
-					var rc = r_hit.get("collider")
-					if rc != null and rc.has_meta("buildable_module_ref"):
-						var cand2 = rc.get_meta("buildable_module_ref")
-						if cand2 != null and is_instance_valid(cand2) and not bool(cand2.get("is_broken")):
-							target_mod = cand2
-							hit_point = r_hit.get("position", eye_p)
+		var should_raycast: bool = (slide_count > 0)
+		if not should_raycast and target_node and is_instance_valid(target_node):
+			var ws_n = target_node.get("world_streamer_ref")
+			var sm = ws_n.get("settlement_manager") if (ws_n and is_instance_valid(ws_n)) else null
+			if sm != null and sm.has_method("get_nearest_building"):
+				should_raycast = (sm.get_nearest_building(global_position, 12.0) != null)
+		if should_raycast:
+			_siege_ray_timer = 0.25
+			var space := get_world_3d().direct_space_state
+			if space != null:
+				var up_n: Vector3 = global_position.normalized()
+				var eye_p: Vector3 = global_position + up_n * 0.78
+				var fwd_d: Vector3 = (-global_transform.basis.z - up_n * (-global_transform.basis.z).dot(up_n)).normalized()
+				if fwd_d.length_squared() > 0.1:
+					var q := PhysicsRayQueryParameters3D.create(eye_p, eye_p + fwd_d * 1.65, 1)
+					q.exclude = [get_rid()]
+					var r_hit := space.intersect_ray(q)
+					if not r_hit.is_empty():
+						var rc = r_hit.get("collider")
+						if rc != null and rc.has_meta("buildable_module_ref"):
+							var cand2 = rc.get_meta("buildable_module_ref")
+							if cand2 != null and is_instance_valid(cand2) and not bool(cand2.get("is_broken")):
+								target_mod = cand2
+								hit_point = r_hit.get("position", eye_p)
 
 	if target_mod == null:
 		return
@@ -681,6 +766,18 @@ func _resolve_active_target() -> Node3D:
 				best_dist = sqrt(d_sq)
 				best = npc
 
+	if wildlife_mgr_ref and is_instance_valid(wildlife_mgr_ref) and "animals" in wildlife_mgr_ref:
+		var best_w_sq: float = minf(best_dist, lose_interest_radius * 0.75)
+		best_w_sq *= best_w_sq
+		for ani in wildlife_mgr_ref.animals:
+			if not is_instance_valid(ani) or not ani.is_alive():
+				continue
+			var wd_sq: float = pos.distance_squared_to(ani.global_position)
+			if wd_sq <= best_w_sq:
+				best_w_sq = wd_sq
+				best_dist = sqrt(wd_sq)
+				best = ani
+
 	return best
 
 func _deliver_melee_hit(target: Node3D, dmg: float, dir_to_target: Vector3) -> void:
@@ -694,6 +791,11 @@ func _deliver_melee_hit(target: Node3D, dmg: float, dir_to_target: Vector3) -> v
 			audio_mgr_ref.play_zombie_hit_sfx(int(variant), global_position)
 
 func _pick_wander_direction(planet_up: Vector3) -> void:
+	if eco_target_dir.length_squared() > 0.5:
+		var to_eco: Vector3 = (eco_target_dir - planet_up).slide(planet_up)
+		if to_eco.length() > 0.008:
+			_wander_dir = to_eco.normalized()
+			return
 	var to_anchor: Vector3 = (spawn_anchor_dir - planet_up).slide(planet_up)
 	var base_dir: Vector3 = facing_dir.slide(planet_up).normalized()
 	if base_dir.is_zero_approx():
@@ -714,17 +816,26 @@ func _avoid_water_direction(
 ) -> Vector3:
 	if not has_terrain or not biome_mgr_ref:
 		return desired_dir
+	if _avoid_water_timer > 0.0 and pos.distance_squared_to(_avoid_water_pos) <= 2.25 and desired_dir.dot(_avoid_water_in_dir) >= 0.85:
+		return _avoid_water_out_dir
+	_avoid_water_timer = 0.28
+	_avoid_water_pos = pos
+	_avoid_water_in_dir = desired_dir
 	var probe_dir: Vector3 = (pos + desired_dir * 3.2).normalized()
 	var probe_r: float = planet_r + biome_mgr_ref.get_height_3d(probe_dir)
 	if probe_r >= water_r + 0.35:
+		_avoid_water_out_dir = desired_dir
 		return desired_dir
 	var left_cand: Vector3 = desired_dir.rotated(planet_up, 1.35).normalized()
 	if planet_r + biome_mgr_ref.get_height_3d((pos + left_cand * 3.2).normalized()) >= water_r + 0.35:
+		_avoid_water_out_dir = left_cand
 		return left_cand
 	var right_cand: Vector3 = desired_dir.rotated(planet_up, -1.35).normalized()
 	if planet_r + biome_mgr_ref.get_height_3d((pos + right_cand * 3.2).normalized()) >= water_r + 0.35:
+		_avoid_water_out_dir = right_cand
 		return right_cand
-	return -desired_dir
+	_avoid_water_out_dir = -desired_dir
+	return _avoid_water_out_dir
 
 func _rotate_toward_tangent(cur_dir: Vector3, target_dir: Vector3, planet_up: Vector3, rate: float, delta: float) -> Vector3:
 	var c: Vector3 = cur_dir.slide(planet_up)
@@ -743,9 +854,11 @@ func _clamp_to_terrain(planet_r: float, has_terrain_query: bool) -> void:
 	if not has_terrain_query or not biome_mgr_ref:
 		return
 	var post_pos: Vector3 = global_position
+	if is_on_floor() and post_pos.length() >= planet_r + _cached_ground_h - 0.1:
+		return
 	var post_up: Vector3 = post_pos.normalized() if post_pos.length_squared() > 1.0 else Vector3.UP
 	var post_h: float = _cached_ground_h
-	if post_pos.distance_squared_to(_cached_ground_pos) > 0.0625:
+	if post_pos.distance_squared_to(_cached_ground_pos) > 0.64:
 		_cached_ground_pos = post_pos
 		post_h = biome_mgr_ref.get_height_3d(post_up)
 		_cached_ground_h = post_h

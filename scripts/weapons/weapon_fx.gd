@@ -35,6 +35,12 @@ var _decals: Array[Dictionary] = []
 var _rockets: Array[Dictionary] = []
 var world_streamer_ref: Node = null
 var destruction_fx_pool_ref: DestructionFXPoolClass = null
+var _ecosystem_sim_ref: RefCounted = null
+var _wildlife_mgr_ref: Node = null
+
+func set_ecosystem_refs(eco_sim: RefCounted, wm: Node) -> void:
+	_ecosystem_sim_ref = eco_sim
+	_wildlife_mgr_ref = wm
 
 var _tracer_pool: Array[Dictionary] = []
 var _flash_pool: Array[Dictionary] = []
@@ -377,6 +383,10 @@ func _acquire_pool_slot(pool: Array[Dictionary], active_list: Array[Dictionary])
 
 func spawn_muzzle_flash(world_pos: Vector3, forward_dir: Vector3, color: Color = Color(1.0, 0.82, 0.35), scale_mult: float = 1.0) -> void:
 	_init_fx_pools()
+	if _ecosystem_sim_ref != null:
+		_ecosystem_sim_ref.report_disturbance(world_pos, 95.0, 0.8, "gunshot")
+	if _wildlife_mgr_ref != null and is_instance_valid(_wildlife_mgr_ref) and _wildlife_mgr_ref.has_method("spook_near"):
+		_wildlife_mgr_ref.spook_near(world_pos, 48.0)
 	var slot: Dictionary = _acquire_pool_slot(_flash_pool, _flashes)
 	var holder: Node3D = slot["node"]
 	var up_ref: Vector3 = _planet_up(world_pos)
@@ -542,6 +552,10 @@ func spawn_impact_burst(world_pos: Vector3, color: Color = Color(1.0, 0.45, 0.2)
 
 func spawn_explosion(world_pos: Vector3, blast_radius: float = 8.5) -> void:
 	_init_fx_pools()
+	if _ecosystem_sim_ref != null:
+		_ecosystem_sim_ref.report_disturbance(world_pos, maxf(180.0, blast_radius * 18.0), 1.5, "explosion")
+	if _wildlife_mgr_ref != null and is_instance_valid(_wildlife_mgr_ref) and _wildlife_mgr_ref.has_method("apply_explosion_damage"):
+		_wildlife_mgr_ref.apply_explosion_damage(world_pos, blast_radius, 180.0, 14.0)
 	var up_dir: Vector3 = _planet_up(world_pos)
 	var slot: Dictionary = _acquire_pool_slot(_explosion_pool, _explosions)
 	var holder: Node3D = slot["node"]
@@ -903,6 +917,8 @@ func _detonate_rocket(rk: Dictionary, impact_pos: Vector3) -> void:
 				)
 				if ws.has_method("apply_immediate_deform_result"):
 					ws.apply_immediate_deform_result(res)
+				if ws.has_method("stamp_grass_blast"):
+					ws.stamp_grass_blast(crater_pos, clampf(blast_r * 0.44, 2.8, 4.4))
 				visual_blast_pos = p_up * (pr + bm.get_height_3d(p_up))
 				if ws.has_method("destroy_vegetation_in_radius"):
 					var prop_debris: Array = ws.destroy_vegetation_in_radius(crater_pos, blast_r * 1.10)

@@ -60,7 +60,7 @@ func _run() -> void:
 		_check(ap != null, "AnimationPlayer must exist on zombie variant %s" % z.get_variant_id())
 		_check(sk != null, "Skeleton3D must exist on zombie variant %s" % z.get_variant_id())
 		_check(sk.get_bone_count() >= 30, "Skeleton3D bone count too low on %s: %d" % [z.get_variant_id(), sk.get_bone_count()])
-		_check(ap.callback_mode_process == AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS, "AnimationPlayer must sync to physics tick")
+		_check(ap.callback_mode_process == AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE, "AnimationPlayer must sync to idle frame")
 
 		var hips_idx: int = -1
 		for bi in range(sk.get_bone_count()):
@@ -109,6 +109,8 @@ func _run() -> void:
 	var main_scn: PackedScene = load("res://scenes/main.tscn")
 	var main_game = main_scn.instantiate()
 	root.add_child(main_game)
+	# Opt this unit test into legacy ring spawning (autonomous non-player-following mode is verified in test_autonomous_ecosystem.gd)
+	main_game.zombie_manager.autonomous_mode = false
 
 	for _f in range(180):
 		await physics_frame

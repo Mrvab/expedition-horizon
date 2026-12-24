@@ -153,6 +153,7 @@ var weapon_fx_ref: Node3D = null
 var camera_ref: Node = null
 var world_streamer_ref: Node = null
 var _prev_slide_pos: Vector3 = Vector3.ZERO
+var _last_grass_stamp_pos: Vector3 = Vector3.ZERO
 
 # Weapon & combat runtime state
 var current_weapon_id: int = WeaponCatalogClass.WeaponId.PISTOL_M1911
@@ -1376,6 +1377,22 @@ func _physics_process(delta: float) -> void:
 		_air_time = 0.0
 		_max_fall_speed = 0.0
 	_was_grounded = grounded_now
+
+	if grounded_now and not is_in_water and not is_inside_building and world_streamer_ref and world_streamer_ref.has_method("stamp_grass_trail"):
+		if _last_grass_stamp_pos == Vector3.ZERO or _last_grass_stamp_pos.distance_squared_to(global_position) > 25.0:
+			_last_grass_stamp_pos = global_position
+		elif _last_grass_stamp_pos.distance_squared_to(global_position) >= 0.42 * 0.42:
+			var g_hw: float = 0.34
+			var g_trample: float = 0.70
+			var g_wear: float = 0.09
+			if is_sliding:
+				g_hw = 0.48; g_trample = 0.95; g_wear = 0.26
+			elif is_dashing or is_sprinting:
+				g_hw = 0.40; g_trample = 0.85; g_wear = 0.14
+			world_streamer_ref.stamp_grass_trail(_last_grass_stamp_pos, global_position, g_hw, g_trample, g_wear)
+			_last_grass_stamp_pos = global_position
+	elif not grounded_now or is_in_water:
+		_last_grass_stamp_pos = Vector3.ZERO
 
 	_update_visual_tilt(delta, final_tang, final_horiz_speed, final_up, grounded_now, strafe_in)
 	_update_locomotion_animation(delta, final_horiz_speed, grounded_now)

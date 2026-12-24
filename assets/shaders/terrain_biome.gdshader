@@ -14,9 +14,9 @@ uniform vec3 jungle_grass_light : source_color = vec3(0.20, 0.64, 0.22);
 uniform vec3 jungle_grass_dark : source_color = vec3(0.08, 0.39, 0.14);
 uniform vec3 jungle_soil_color : source_color = vec3(0.29, 0.19, 0.12);
 
-uniform vec3 foothills_grass_light : source_color = vec3(0.82, 0.66, 0.28);
-uniform vec3 foothills_grass_dark : source_color = vec3(0.60, 0.48, 0.21);
-uniform vec3 foothills_meadow : source_color = vec3(0.45, 0.62, 0.24);
+uniform vec3 foothills_grass_light : source_color = vec3(0.28, 0.68, 0.22);
+uniform vec3 foothills_grass_dark : source_color = vec3(0.14, 0.44, 0.14);
+uniform vec3 foothills_meadow : source_color = vec3(0.22, 0.62, 0.19);
 uniform vec3 desert_sandstone_light : source_color = vec3(0.84, 0.50, 0.28);
 uniform vec3 desert_sandstone_dark : source_color = vec3(0.64, 0.33, 0.19);
 
@@ -41,6 +41,10 @@ uniform bool has_deform_tex = false;
 uniform sampler2D deform_tex : filter_linear, repeat_disable;
 uniform vec2 tile_uv_min = vec2(0.0, 0.0);
 uniform vec2 tile_uv_span = vec2(0.015625, 0.015625);
+
+// Per-Tile Persistent Grass Trail Overlay (reuses tile_uv_min / tile_uv_span)
+uniform bool has_trail_tex = false;
+uniform sampler2D trail_tex : filter_linear, repeat_disable;
 
 // Per-Chunk Baked Zone / Road / Sidewalk / Plaza / Park Mask
 uniform bool has_zone_mask = false;
@@ -108,14 +112,17 @@ void fragment() {
 		vec3 jungle_col = mix(jungle_grass, jungle_soil_color, clamp(slope * 8.5 - 0.12, 0.0, 1.0));
 		ground_col += jungle_col * v_biome_weights.r;
 	}
+	float desert_mask = smoothstep(-0.06, -0.34, moist_v) * (1.0 - smoothstep(0.12, 0.45, river_f));
 	if (v_biome_weights.a > 0.004) {
-		float arid_t = clamp((-moist_v + 0.22) * 1.25, 0.0, 1.0);
 		vec3 savanna_grass = mix(foothills_grass_dark, foothills_grass_light, clamp(macro_var * 0.55 + 0.5 + f_jit, 0.0, 1.0));
 		if (macro_var < -0.25) {
 			savanna_grass = mix(savanna_grass, foothills_meadow, clamp((-macro_var - 0.25) * 1.4, 0.0, 0.72));
 		}
-		vec3 desert_ground = mix(desert_sandstone_dark, desert_sandstone_light, clamp(macro_var * 0.5 + 0.5 + f_jit, 0.0, 1.0));
-		vec3 foothills_base = mix(savanna_grass, desert_ground, arid_t * 0.78);
+		float dune_ripples = sin(v_world_pos.x * 0.36 + sin(v_world_pos.z * 0.14) * 2.2) * 0.5 + 0.5;
+		vec3 desert_sand = mix(vec3(0.84, 0.66, 0.40), vec3(0.92, 0.78, 0.52), clamp(dune_ripples * 0.42 + macro_var * 0.25 + 0.30 + f_jit, 0.0, 1.0));
+		vec3 desert_mesa = mix(desert_sandstone_dark, desert_sandstone_light, clamp(macro_var * 0.5 + 0.5 + f_jit, 0.0, 1.0));
+		vec3 desert_ground = mix(desert_sand, desert_mesa, clamp(slope * 5.2 + smoothstep(32.0, 48.0, altitude) * 0.62, 0.0, 1.0));
+		vec3 foothills_base = mix(savanna_grass, desert_ground, desert_mask);
 		vec3 foothills_col = mix(foothills_base, desert_sandstone_dark, clamp(slope * 7.5 - 0.06, 0.0, 1.0));
 		ground_col += foothills_col * v_biome_weights.a;
 	}
@@ -408,6 +415,26 @@ void fragment() {
 			final_albedo = mix(final_albedo, vec3(0.06, 0.055, 0.05), clamp(scorch * 0.60, 0.0, 0.66));
 			extra_wet = clamp(rut * 0.12 * v_biome_weights.r, 0.0, 0.16);
 			rough = mix(rough, 0.94, scorch * 0.7);
+		}
+	}
+
+	// Persistent grass trail / worn dirt desire path overlay (visible out to 210m+ on subtiles)
+	if (has_trail_tex && cliff_blend < 0.62) {
+		vec2 tr_uv = clamp((v_face_uv - tile_uv_min) / max(tile_uv_span, vec2(0.00001)), vec2(0.0), vec2(1.0));
+		vec2 tr_uv_lin = (tr_uv * 127.0 + 0.5) / 128.0;
+		vec4 tr = texture(trail_tex, tr_uv_lin);
+		float tr_trample = tr.b;
+		float tr_wear = tr.a;
+		if (tr_trample > 0.02 || tr_wear > 0.02) {
+			vec3 trail_soil = jungle_soil_color * v_biome_weights.r
+							+ alpine_pebble_color * v_biome_weights.g
+							+ vec3(0.48, 0.62, 0.72) * v_biome_weights.b
+							+ mix(vec3(0.34, 0.24, 0.14), vec3(0.70, 0.52, 0.30), desert_mask) * v_biome_weights.a;
+			vec3 bruised_col = final_albedo * vec3(0.76, 0.72, 0.50);
+			float tr_mask = clamp(1.0 - cliff_blend * 1.4, 0.0, 1.0);
+			final_albedo = mix(final_albedo, bruised_col, clamp(tr_trample * 0.52, 0.0, 0.58) * tr_mask);
+			final_albedo = mix(final_albedo, trail_soil * facet_ao, clamp(smoothstep(0.08, 0.76, tr_wear) * 0.88, 0.0, 0.90) * tr_mask);
+			rough = mix(rough, 0.95, clamp(tr_wear * 0.88, 0.0, 0.88) * tr_mask);
 		}
 	}
 

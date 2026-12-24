@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://tepyk7yw1tmj"
-path="res://.godot/imported/npc_neutral_woman_Image_5.png-5d45569b9fc0df7d3e60691f1fa62e90.ctex"
+path.s3tc="res://.godot/imported/npc_neutral_woman_Image_5.png-5d45569b9fc0df7d3e60691f1fa62e90.s3tc.ctex"
+path.etc2="res://.godot/imported/npc_neutral_woman_Image_5.png-5d45569b9fc0df7d3e60691f1fa62e90.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "e7e783b09805f63577b4b8ae38eaffd9"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/npcs/npc_neutral_woman_Image_5.png"
-dest_files=["res://.godot/imported/npc_neutral_woman_Image_5.png-5d45569b9fc0df7d3e60691f1fa62e90.ctex"]
+dest_files=["res://.godot/imported/npc_neutral_woman_Image_5.png-5d45569b9fc0df7d3e60691f1fa62e90.s3tc.ctex", "res://.godot/imported/npc_neutral_woman_Image_5.png-5d45569b9fc0df7d3e60691f1fa62e90.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -39,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=0
+process/size_limit=512
 detect_3d/compress_to=1

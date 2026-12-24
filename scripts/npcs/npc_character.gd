@@ -124,6 +124,11 @@ var equipped_weapon_id: int = WeaponCatalogClass.WeaponId.PISTOL_M1911
 var biome_mgr_ref: RefCounted = null
 var npc_mgr_ref: Node = null
 var zombie_mgr_ref: Node = null
+var wildlife_mgr_ref: Node = null
+var perf_monitor_ref: Node = null
+var group_id: int = -1
+var member_id: int = -1
+var eco_target_dir: Vector3 = Vector3.ZERO
 var player_ref: Node3D = null
 var vehicle_ref: Node3D = null
 var weapon_fx_ref: Node = null
@@ -168,6 +173,14 @@ var _ground_query_timer: float = 0.0
 var _cached_ground_pos: Vector3 = Vector3(999999, 999999, 999999)
 var _cached_ground_h: float = 0.0
 var _dead_settled: bool = false
+var _lod_phase: int = 0
+var _avoid_water_timer: float = 0.0
+var _avoid_water_pos: Vector3 = Vector3(999999, 999999, 999999)
+var _avoid_water_in_dir: Vector3 = Vector3.ZERO
+var _avoid_water_out_dir: Vector3 = Vector3.ZERO
+var _npc_meshes: Array[MeshInstance3D] = []
+var _shadow_lod_timer: float = 0.0
+var _shadows_enabled: bool = true
 var palm_anchor: Node3D = null
 var weapon_mount: Node3D = null
 var muzzle_marker: Marker3D = null
@@ -204,6 +217,7 @@ func configure(
 	spawn_anchor_dir = p_anchor_dir.normalized()
 	patrol_points = p_patrol.duplicate()
 	_rng_seed_val = p_seed
+	_lod_phase = absi(p_seed) & 1
 	_strafe_sign = 1.0 if (p_seed % 2 == 0) else -1.0
 
 	var cfg: Dictionary = TYPE_CONFIGS[npc_type]
@@ -222,6 +236,9 @@ func configure(
 	_target_resolve_timer = 0.0
 	_ground_query_timer = 0.0
 	_cached_ground_pos = Vector3(999999, 999999, 999999)
+	_avoid_water_timer = 0.0
+	_avoid_water_pos = Vector3(999999, 999999, 999999)
+	_shadow_lod_timer = 0.0
 	velocity = Vector3.ZERO
 
 	_ensure_collision_shape(float(cfg["capsule_radius"]), float(cfg["capsule_height"]))
@@ -275,6 +292,8 @@ func _ensure_visual_model(model_path: String) -> void:
 		_npc_scene_cache[model_path] = scn
 
 	model_instance = null
+	_npc_meshes.clear()
+	_shadows_enabled = true
 	if scn:
 		model_instance = scn.instantiate() as Node3D
 		model_instance.name = "NPCModel"
@@ -286,6 +305,7 @@ func _ensure_visual_model(model_path: String) -> void:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			mi.visibility_range_end = 155.0
 			mi.visibility_range_end_margin = 10.0
+			_npc_meshes.append(mi)
 	else:
 		anim_player = null
 		skeleton = null
@@ -293,7 +313,7 @@ func _ensure_visual_model(model_path: String) -> void:
 func _configure_animations() -> void:
 	if not anim_player:
 		return
-	anim_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS
+	anim_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
 	for anim_name in LOOPING_ANIMS:
 		if anim_player.has_animation(anim_name):
 			var anim: Animation = anim_player.get_animation(anim_name)
@@ -318,6 +338,7 @@ func _setup_weapon_system(initial_weapon_id: int = -1) -> void:
 
 	weapon_pose_modifier = WeaponPoseModifierClass.new()
 	weapon_pose_modifier.name = "WeaponPoseModifier"
+	weapon_pose_modifier.preferred_process_mode = Skeleton3D.MODIFIER_CALLBACK_MODE_PROCESS_IDLE
 	skeleton.add_child(weapon_pose_modifier)
 	weapon_pose_modifier.setup(skeleton, anim_player)
 
@@ -628,8 +649,52 @@ func _get_combat_range(is_vehicle_target: bool) -> float:
 		return base_r + (6.0 if is_vehicle_target else 0.0)
 	return float(cfg["melee_range"]) + (1.2 if is_vehicle_target else 0.0)
 
+func _get_focus_position() -> Vector3:
+	if player_ref and is_instance_valid(player_ref) and player_ref.get("is_active_on_foot") == true:
+		return player_ref.global_position
+	if vehicle_ref and is_instance_valid(vehicle_ref):
+		return vehicle_ref.global_position
+	if player_ref and is_instance_valid(player_ref):
+		return player_ref.global_position
+	return global_position
+
 func _physics_process(delta: float) -> void:
 	var pos: Vector3 = global_position
+	var dist_focus_sq: float = pos.distance_squared_to(_get_focus_position())
+
+	_shadow_lod_timer -= delta
+	if _shadow_lod_timer <= 0.0:
+		_shadow_lod_timer = 0.35
+		var shadow_lim: float = float(perf_monitor_ref.get_actor_shadow_dist_m()) if (perf_monitor_ref and is_instance_valid(perf_monitor_ref) and perf_monitor_ref.has_method("get_actor_shadow_dist_m")) else 50.0
+		var want_shadows: bool = (shadow_lim > 0.1 and dist_focus_sq <= shadow_lim * shadow_lim)
+		if want_shadows != _shadows_enabled:
+			_shadows_enabled = want_shadows
+			var s_mode: int = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if want_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			for mi in _npc_meshes:
+				if is_instance_valid(mi):
+					mi.cast_shadow = s_mode
+	var anim_lod_lim: float = float(perf_monitor_ref.get_actor_anim_lod_dist_m()) if (perf_monitor_ref and is_instance_valid(perf_monitor_ref) and perf_monitor_ref.has_method("get_actor_anim_lod_dist_m")) else 45.0
+	var behind_cam: bool = false
+	if dist_focus_sq > 18.0 * 18.0 and is_inside_tree():
+		var vp := get_viewport()
+		var cam := vp.get_camera_3d() if vp else null
+		if cam:
+			behind_cam = (-cam.global_transform.basis.z).dot((pos - cam.global_position).normalized()) < -0.25
+	if weapon_pose_modifier:
+		var neutral_resting: bool = (npc_type == NPCType.NEUTRAL and ai_state in [AIState.IDLE, AIState.PATROL])
+		var want_wpm: bool = (not neutral_resting) and (not behind_cam) and (dist_focus_sq <= minf(34.0, anim_lod_lim) * minf(34.0, anim_lod_lim)) and ai_state != AIState.DEAD
+		if weapon_pose_modifier.active != want_wpm:
+			weapon_pose_modifier.active = want_wpm
+
+	if (behind_cam or dist_focus_sq > anim_lod_lim * anim_lod_lim) and not (ai_state in [AIState.ATTACK, AIState.HIT_STUN, AIState.DEAD]):
+		if anim_player and anim_player.active:
+			anim_player.active = false
+		if (Engine.get_physics_frames() & 3) != (_lod_phase & 3):
+			return
+		delta *= 4.0
+	elif anim_player and not anim_player.active:
+		anim_player.active = true
+
 	var planet_up: Vector3 = pos.normalized() if pos.length_squared() > 1.0 else Vector3.UP
 	up_direction = planet_up
 
@@ -640,6 +705,7 @@ func _physics_process(delta: float) -> void:
 	_avoid_conflict_timer = maxf(0.0, _avoid_conflict_timer - delta)
 	_target_resolve_timer = maxf(0.0, _target_resolve_timer - delta)
 	_ground_query_timer = maxf(0.0, _ground_query_timer - delta)
+	_avoid_water_timer = maxf(0.0, _avoid_water_timer - delta)
 
 	if ai_state == AIState.DEAD:
 		dead_elapsed += delta
@@ -843,11 +909,16 @@ func _physics_process(delta: float) -> void:
 		desired_tang_vel = pat_d * float(cfg["patrol_speed"])
 		facing_dir = _rotate_toward_tangent(facing_dir, pat_d, planet_up, turn_speed * 0.72, delta)
 
-	var accel_rate: float = ground_accel if desired_tang_vel.length_squared() > 0.05 else ground_decel
-	v_tang = v_tang.move_toward(desired_tang_vel, accel_rate * delta)
-	v_radial = minf(v_radial, -1.2) if on_ground else (v_radial - gravity_accel * delta)
-	velocity = v_tang + planet_up * v_radial
-	move_and_slide()
+	if ai_state == AIState.IDLE and on_ground and desired_tang_vel.length_squared() < 0.001 and v_tang.length_squared() < 0.002:
+		v_tang = Vector3.ZERO
+		v_radial = minf(v_radial, -1.2)
+		velocity = planet_up * v_radial
+	else:
+		var accel_rate: float = ground_accel if desired_tang_vel.length_squared() > 0.05 else ground_decel
+		v_tang = v_tang.move_toward(desired_tang_vel, accel_rate * delta)
+		v_radial = minf(v_radial, -1.2) if on_ground else (v_radial - gravity_accel * delta)
+		velocity = v_tang + planet_up * v_radial
+		move_and_slide()
 
 	_clamp_to_terrain(planet_r, has_terrain_query)
 
@@ -1003,6 +1074,11 @@ func _check_line_of_sight(target: Node3D) -> bool:
 	return _cached_los_clear
 
 func _pick_patrol_direction(planet_up: Vector3) -> void:
+	if eco_target_dir.length_squared() > 0.5:
+		var to_eco: Vector3 = (eco_target_dir - planet_up).slide(planet_up)
+		if to_eco.length() > 0.01:
+			_patrol_dir = to_eco.normalized()
+			return
 	if not patrol_points.is_empty():
 		var pt: Vector3 = patrol_points[_patrol_index % patrol_points.size()]
 		_patrol_index += 1
@@ -1030,16 +1106,25 @@ func _avoid_water_direction(
 ) -> Vector3:
 	if not has_terrain or not biome_mgr_ref:
 		return desired_dir
+	if _avoid_water_timer > 0.0 and pos.distance_squared_to(_avoid_water_pos) <= 2.25 and desired_dir.dot(_avoid_water_in_dir) >= 0.85:
+		return _avoid_water_out_dir
+	_avoid_water_timer = 0.28
+	_avoid_water_pos = pos
+	_avoid_water_in_dir = desired_dir
 	var probe_r: float = planet_r + biome_mgr_ref.get_height_3d((pos + desired_dir * 3.0).normalized())
 	if probe_r >= water_r + 0.45:
+		_avoid_water_out_dir = desired_dir
 		return desired_dir
 	var left_c: Vector3 = desired_dir.rotated(planet_up, 1.35).normalized()
 	if planet_r + biome_mgr_ref.get_height_3d((pos + left_c * 3.0).normalized()) >= water_r + 0.45:
+		_avoid_water_out_dir = left_c
 		return left_c
 	var right_c: Vector3 = desired_dir.rotated(planet_up, -1.35).normalized()
 	if planet_r + biome_mgr_ref.get_height_3d((pos + right_c * 3.0).normalized()) >= water_r + 0.45:
+		_avoid_water_out_dir = right_c
 		return right_c
-	return -desired_dir
+	_avoid_water_out_dir = -desired_dir
+	return _avoid_water_out_dir
 
 func _rotate_toward_tangent(cur_dir: Vector3, target_dir: Vector3, planet_up: Vector3, rate: float, delta: float) -> Vector3:
 	var c: Vector3 = cur_dir.slide(planet_up)
@@ -1057,9 +1142,11 @@ func _clamp_to_terrain(planet_r: float, has_terrain_query: bool) -> void:
 	if not has_terrain_query or not biome_mgr_ref:
 		return
 	var post_pos: Vector3 = global_position
+	if is_on_floor() and post_pos.length() >= planet_r + _cached_ground_h - 0.1:
+		return
 	var post_up: Vector3 = post_pos.normalized() if post_pos.length_squared() > 1.0 else Vector3.UP
 	var post_h: float = _cached_ground_h
-	if post_pos.distance_squared_to(_cached_ground_pos) > 0.0625:
+	if post_pos.distance_squared_to(_cached_ground_pos) > 0.64:
 		_cached_ground_pos = post_pos
 		post_h = biome_mgr_ref.get_height_3d(post_up)
 		_cached_ground_h = post_h

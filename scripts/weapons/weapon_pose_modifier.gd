@@ -80,17 +80,18 @@ var _prev_clip: String = ""
 var _prev_time: float = 0.0
 var _blend_elapsed: float = 0.0
 var _blend_duration: float = 0.0
+var preferred_process_mode: Skeleton3D.ModifierCallbackModeProcess = Skeleton3D.MODIFIER_CALLBACK_MODE_PROCESS_PHYSICS
 
 func setup(sk: Skeleton3D, ap: AnimationPlayer) -> void:
 	anim_player = ap
 	if sk:
-		sk.modifier_callback_mode_process = Skeleton3D.MODIFIER_CALLBACK_MODE_PROCESS_PHYSICS
+		sk.modifier_callback_mode_process = preferred_process_mode
 	_build_bone_masks(sk)
 	_track_cache.clear()
 
 func _skeleton_changed(_old_skeleton: Skeleton3D, new_skeleton: Skeleton3D) -> void:
 	if new_skeleton:
-		new_skeleton.modifier_callback_mode_process = Skeleton3D.MODIFIER_CALLBACK_MODE_PROCESS_PHYSICS
+		new_skeleton.modifier_callback_mode_process = preferred_process_mode
 		_build_bone_masks(new_skeleton)
 		_track_cache.clear()
 
@@ -285,6 +286,8 @@ func _shortest_arc_quat(from_dir: Vector3, to_dir: Vector3, fallback_axis: Vecto
 	return Quaternion(axis.x * inv_s, axis.y * inv_s, axis.z * inv_s, s * 0.5).normalized()
 
 func _process_modification_with_delta(delta: float) -> void:
+	if upper_weight <= 0.002 and target_upper_weight <= 0.002 and lower_weight <= 0.002 and target_lower_weight <= 0.002:
+		return
 	var sk: Skeleton3D = get_skeleton()
 	if not sk or not anim_player:
 		return

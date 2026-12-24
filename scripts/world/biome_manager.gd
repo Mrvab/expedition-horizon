@@ -178,12 +178,20 @@ const SETTLEMENT_SPECS: Array[Dictionary] = [
 const LOOTER_CAMP_SPECS: Array[Dictionary] = [
 	{"id": "jungle_camp_0", "name": "Redblade Canopy Camp", "biome": BiomeType.JUNGLE, "biome_key": "jungle", "near_player": true},
 	{"id": "jungle_camp_1", "name": "Mirewatch Bandit Outpost", "biome": BiomeType.JUNGLE, "biome_key": "jungle", "near_player": false},
-	{"id": "foothills_camp_0", "name": "Dustdevils Scrap Stockade", "biome": BiomeType.FOOTHILLS, "biome_key": "foothills", "near_player": false},
-	{"id": "foothills_camp_1", "name": "Canyon Rim Scavenger Camp", "biome": BiomeType.FOOTHILLS, "biome_key": "foothills", "near_player": false},
+	{"id": "jungle_camp_2", "name": "Vinefang River Camp", "biome": BiomeType.JUNGLE, "biome_key": "jungle", "near_player": false},
+	{"id": "jungle_camp_3", "name": "Emerald Hollow Raiders", "biome": BiomeType.JUNGLE, "biome_key": "jungle", "near_player": false},
+	{"id": "foothills_camp_0", "name": "Dustdevils Scrap Stockade", "biome": BiomeType.FOOTHILLS, "biome_key": "foothills", "near_player": false, "prefer_desert": true},
+	{"id": "foothills_camp_1", "name": "Canyon Rim Scavenger Camp", "biome": BiomeType.FOOTHILLS, "biome_key": "foothills", "near_player": false, "prefer_desert": true},
+	{"id": "foothills_camp_2", "name": "Drybrush Ambush Camp", "biome": BiomeType.FOOTHILLS, "biome_key": "foothills", "near_player": false},
+	{"id": "foothills_camp_3", "name": "Savanna Dust Raiders", "biome": BiomeType.FOOTHILLS, "biome_key": "foothills", "near_player": false},
 	{"id": "mountain_camp_0", "name": "Ironridge Raider Watch", "biome": BiomeType.MOUNTAIN, "biome_key": "mountain", "near_player": false},
 	{"id": "mountain_camp_1", "name": "Timberwolf Bandit Holdout", "biome": BiomeType.MOUNTAIN, "biome_key": "mountain", "near_player": false},
+	{"id": "mountain_camp_2", "name": "Highpass Scrap Fort", "biome": BiomeType.MOUNTAIN, "biome_key": "mountain", "near_player": false},
+	{"id": "mountain_camp_3", "name": "Cragstone Outlaw Camp", "biome": BiomeType.MOUNTAIN, "biome_key": "mountain", "near_player": false},
 	{"id": "glacier_camp_0", "name": "Frostbite Marauder Camp", "biome": BiomeType.GLACIER, "biome_key": "glacier", "near_player": false},
-	{"id": "glacier_camp_1", "name": "Icefang Ravager Bivouac", "biome": BiomeType.GLACIER, "biome_key": "glacier", "near_player": false}
+	{"id": "glacier_camp_1", "name": "Icefang Ravager Bivouac", "biome": BiomeType.GLACIER, "biome_key": "glacier", "near_player": false},
+	{"id": "glacier_camp_2", "name": "Whiteout Raider Outpost", "biome": BiomeType.GLACIER, "biome_key": "glacier", "near_player": false},
+	{"id": "glacier_camp_3", "name": "Glacier Ridge Scavengers", "biome": BiomeType.GLACIER, "biome_key": "glacier", "near_player": false}
 ]
 
 var world_seed: int = 42
@@ -224,12 +232,40 @@ func _ensure_landmark_cache() -> void:
 		_landmark_dirs[i] = (poi["dir"] as Vector3).normalized()
 		_landmark_boost_min_dots[i] = boost_cos
 		var inner_r: float = float(poi["radius_rad"])
-		var blend_w: float = float(poi["blend_rad"]) * 1.45
+		var blend_w: float = float(poi["blend_rad"]) * 2.15
 		var tot_r: float = inner_r + blend_w
 		_landmark_rads[i] = inner_r
 		_landmark_flat_total_rads[i] = tot_r
 		_landmark_flat_min_dots[i] = cos(tot_r + 0.002)
 		_landmark_elevs[i] = float(poi["elevation"])
+
+## Computes terrain-following elevation for each canonical landmark plaza from raw un-flattened terrain
+## so landmarks never carve circular craters or raise towering artificial plateaus on any planet seed.
+func _compute_landmark_elevations() -> void:
+	_ensure_landmark_cache()
+	var n: int = PLANET_LANDMARKS.size()
+	for i in range(n):
+		var d: Vector3 = _landmark_dirs[i]
+		var inner_r: float = _landmark_rads[i]
+		var tot_r: float = _landmark_flat_total_rads[i]
+		var rim_ang: float = tot_r + 0.003
+		var arb: Vector3 = Vector3.UP if absf(d.y) < 0.9 else Vector3.RIGHT
+		var t1: Vector3 = arb.slide(d).normalized()
+		var t2: Vector3 = d.cross(t1).normalized()
+		# Center (weighted 2x) + 4 inner-ramp points + 4 outer-rim points for smooth mean grade
+		var sum_h: float = _get_raw_height_for_road(d) * 2.0
+		var w_tot: float = 2.0
+		for a_idx in range(4):
+			var ang_th: float = float(a_idx) * (PI * 0.5)
+			var tan_d: Vector3 = t1 * cos(ang_th) + t2 * sin(ang_th)
+			var mid_r: float = (inner_r + tot_r) * 0.5
+			var mid_dir: Vector3 = (d * cos(mid_r) + tan_d * sin(mid_r)).normalized()
+			var rim_dir: Vector3 = (d * cos(rim_ang) + tan_d * sin(rim_ang)).normalized()
+			sum_h += _get_raw_height_for_road(mid_dir) * 0.75
+			sum_h += _get_raw_height_for_road(rim_dir) * 1.25
+			w_tot += 2.0
+		var avg_h: float = sum_h / w_tot
+		_landmark_elevs[i] = clampf(avg_h, WATER_LEVEL + 1.2, 122.0)
 
 func set_destruction_manager(dm: RefCounted) -> void:
 	destruction_manager = dm
@@ -380,6 +416,7 @@ func _setup_noises() -> void:
 	noise_temperature.fractal_type = FastNoiseLite.FRACTAL_FBM
 	noise_temperature.fractal_octaves = 2
 
+	_compute_landmark_elevations()
 	road_network = null
 	_generate_settlement_clusters()
 	road_network = RoadNetworkClass.new()
@@ -831,12 +868,14 @@ func _generate_looter_camps() -> void:
 			"dir": c_dir,
 			"h": h,
 			"river_f": rf,
+			"moist": get_moisture_3d(c_dir),
 			"weights": w,
 			"flat_dot": n.dot(c_dir),
 		})
 
 	for spec in LOOTER_CAMP_SPECS:
 		var b_key: String = str(spec["biome_key"])
+		var prefer_desert: bool = bool(spec.get("prefer_desert", false))
 		var chosen: Dictionary = {}
 		var chosen_rel: Dictionary = {}
 
@@ -868,9 +907,9 @@ func _generate_looter_camps() -> void:
 
 		if chosen.is_empty():
 			var passes: Array[Dictionary] = [
-				{"min_w": 0.45, "min_h": WATER_LEVEL + 3.2, "max_h": 88.0 if b_key == "mountain" else 68.0, "min_flat": 0.935, "max_rf": 0.25, "max_rel": 7.5, "lm_r": 0.058, "st_r": 0.105, "cp_r": 0.18, "rd_m": 28.0},
-				{"min_w": 0.30, "min_h": WATER_LEVEL + 2.8, "max_h": 95.0, "min_flat": 0.89, "max_rf": 0.42, "max_rel": 11.5, "lm_r": 0.048, "st_r": 0.085, "cp_r": 0.12, "rd_m": 22.0},
-				{"min_w": 0.10, "min_h": WATER_LEVEL + 2.4, "max_h": 100.0, "min_flat": 0.82, "max_rf": 0.70, "max_rel": 18.0, "lm_r": 0.038, "st_r": 0.068, "cp_r": 0.08, "rd_m": 16.0},
+				{"min_w": 0.45, "min_h": WATER_LEVEL + 3.2, "max_h": 88.0 if b_key == "mountain" else 68.0, "min_flat": 0.935, "max_rf": 0.25, "max_rel": 7.5, "lm_r": 0.058, "st_r": 0.105, "cp_r": 0.13, "rd_m": 28.0},
+				{"min_w": 0.30, "min_h": WATER_LEVEL + 2.8, "max_h": 95.0, "min_flat": 0.89, "max_rf": 0.42, "max_rel": 11.5, "lm_r": 0.048, "st_r": 0.085, "cp_r": 0.095, "rd_m": 22.0},
+				{"min_w": 0.10, "min_h": WATER_LEVEL + 2.4, "max_h": 100.0, "min_flat": 0.82, "max_rf": 0.70, "max_rel": 18.0, "lm_r": 0.038, "st_r": 0.068, "cp_r": 0.065, "rd_m": 16.0},
 			]
 			for p_cfg in passes:
 				var short_list: Array[Dictionary] = []
@@ -888,8 +927,12 @@ func _generate_looter_camps() -> void:
 					var cd: Vector3 = c["dir"]
 					if not _is_clear_for_looter_camp(cd, spawn_dir, float(p_cfg["lm_r"]), float(p_cfg["st_r"]), float(p_cfg["cp_r"]), float(p_cfg["rd_m"])):
 						continue
+					var desert_bonus: float = 0.0
+					if prefer_desert:
+						var df_c: float = compute_desert_factor(c["weights"], float(c.get("moist", 0.0)), float(c["river_f"]))
+						desert_bonus = df_c * 3.8
 					var item := c.duplicate()
-					item["pre_sc"] = bw * 4.5 + float(c["flat_dot"]) * 3.5 - float(c["river_f"]) * 1.4
+					item["pre_sc"] = bw * 4.5 + float(c["flat_dot"]) * 3.5 - float(c["river_f"]) * 1.4 + desert_bonus
 					short_list.append(item)
 				short_list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 					return float(a["pre_sc"]) > float(b["pre_sc"])
@@ -1287,6 +1330,23 @@ func get_primary_biome(x: float, z: float, height_override: float = -9999.0) -> 
 	var y: float = sqrt(maxf(0.0, PLANET_RADIUS * PLANET_RADIUS - r2d_sq))
 	return get_primary_biome_3d(Vector3(x, y, z), height_override)
 
+## Continuous desert mask [0..1] derived from Foothills weight, arid moisture (UV2.y), and river suppression.
+static func compute_desert_factor(weights: Dictionary, moist: float, river_f: float) -> float:
+	var fh: float = float(weights.get("foothills", 0.0))
+	if fh <= 0.15:
+		return 0.0
+	var arid: float = clampf((-moist - 0.06) / 0.28, 0.0, 1.0)
+	arid = arid * arid * (3.0 - 2.0 * arid)
+	var wet_cut: float = 1.0 - clampf((river_f - 0.12) / 0.35, 0.0, 1.0)
+	return clampf(arid * wet_cut * clampf((fh - 0.15) / 0.45, 0.0, 1.0), 0.0, 1.0)
+
+func get_desert_factor_3d(dir: Vector3, height_override: float = -9999.0) -> float:
+	var unit_dir: Vector3 = dir.normalized()
+	var moist: float = get_moisture_3d(unit_dir)
+	var rf: float = get_river_factor_3d(unit_dir)
+	var w: Dictionary = get_biome_weights_3d(unit_dir, height_override)
+	return compute_desert_factor(w, moist, rf)
+
 ## Descriptive geological sub-biome label for HUD & telemetry
 func get_sub_biome_name_3d(dir: Vector3, h: float, weights: Dictionary, river_f: float) -> String:
 	if h < WATER_LEVEL - 2.5:
@@ -1309,7 +1369,10 @@ func get_sub_biome_name_3d(dir: Vector3, h: float, weights: Dictionary, river_f:
 	if weights["jungle"] >= weights["foothills"]:
 		return "Rainforest River Valley" if river_f > 0.15 else "Emerald Canopy Highlands"
 	var moist: float = get_moisture_3d(dir)
-	return "Amber Sandstone Mesa" if moist < -0.15 else "Savanna Foothill Meadow"
+	var desert_f: float = compute_desert_factor(weights, moist, river_f)
+	if desert_f >= 0.55:
+		return "Amber Sandstone Badlands" if h >= 32.0 else "Sunbaked Dune Desert"
+	return "Savanna Foothill Meadow"
 
 ## Full biome summary query
 func get_biome_info_3d(dir: Vector3, height_override: float = -9999.0) -> Dictionary:
@@ -1317,6 +1380,8 @@ func get_biome_info_3d(dir: Vector3, height_override: float = -9999.0) -> Dictio
 	var h: float = height_override if height_override > -9900.0 else get_height_3d(unit_dir)
 	var weights: Dictionary = get_biome_weights_3d(unit_dir, h)
 	var river_f: float = get_river_factor_3d(unit_dir)
+	var moist: float = get_moisture_3d(unit_dir)
+	var desert_f: float = compute_desert_factor(weights, moist, river_f)
 	var max_w: float = weights["jungle"]
 	var primary: BiomeType = BiomeType.JUNGLE
 	if weights["mountain"] > max_w:
@@ -1336,7 +1401,8 @@ func get_biome_info_3d(dir: Vector3, height_override: float = -9999.0) -> Dictio
 		"elevation": h,
 		"river_factor": river_f,
 		"temperature": get_temperature_3d(unit_dir),
-		"moisture": get_moisture_3d(unit_dir),
+		"moisture": moist,
+		"desert_factor": desert_f,
 		"weights": weights,
 		"on_trail": false,
 		"track_info": {}

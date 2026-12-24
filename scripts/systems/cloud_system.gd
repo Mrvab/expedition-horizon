@@ -24,7 +24,7 @@ const HIGH_LAYER_PATHS: Array[String] = [
 ]
 
 @export var planet_radius: float = 3000.0
-@export var cloud_count: int = 330
+@export var cloud_count: int = 200
 @export var cloud_altitude_min: float = 235.0
 @export var cloud_altitude_max: float = 315.0
 @export var high_altitude_min: float = 340.0
@@ -194,14 +194,14 @@ func _spawn_clouds() -> void:
 		var s_vec: Vector3
 		if is_high:
 			variant_idx = i % high_meshes.size()
-			var s: float = rng.randf_range(7.8, 11.8)
+			var s: float = rng.randf_range(7.8, 11.8) * 1.12
 			if variant_idx == 2: # cloud_storm_anvil
 				s_vec = Vector3(s * 1.12, s * 0.62, s * 1.05)
 			else:
 				s_vec = Vector3(s * rng.randf_range(1.08, 1.30), s * 0.46, s * rng.randf_range(1.0, 1.22))
 		else:
 			variant_idx = i % cumulus_meshes.size()
-			var s: float = rng.randf_range(6.8, 10.8)
+			var s: float = rng.randf_range(6.8, 10.8) * 1.12
 			s_vec = Vector3(s * rng.randf_range(1.0, 1.22), s * rng.randf_range(0.46, 0.58), s * rng.randf_range(1.0, 1.22))
 
 		_register_cloud(dir, c_radius, s_vec, is_high, variant_idx, rng.randf_range(0.0, TAU), rng.randf_range(0.85, 1.25) * (1.2 if is_high else 1.0))
@@ -218,7 +218,7 @@ func _spawn_clouds() -> void:
 		var alt: float = rng.randf_range(cloud_altitude_min + 10.0, cloud_altitude_max - 5.0)
 		var c_radius: float = planet_radius + alt
 		var variant_idx: int = (j + 1) % cumulus_meshes.size()
-		var s: float = rng.randf_range(4.8, 8.2)
+		var s: float = rng.randf_range(4.8, 8.2) * 1.12
 		var s_vec: Vector3 = Vector3(s, s * 0.56, s * rng.randf_range(0.95, 1.15))
 
 		_register_cloud(dir, c_radius, s_vec, false, variant_idx, rng.randf_range(0.0, TAU), rng.randf_range(0.85, 1.20))

@@ -39,6 +39,18 @@ Drive classic V8 muscle cars across a seamless 3,000-meter spherical planet span
 | :---: | :---: |
 | ![Localized RPG wall breach exposing walkable interior](screenshots/gameplay_v002_building_breach.png) | ![Biome Looter Camp firefight in Emerald Rainforest](screenshots/gameplay_v002_looter_camp_combat.png) |
 
+| Lush Deformable Grass & Multi-Day Trails (`v0.0.3`) | Autonomous Ecosystem Radar (`v0.0.3`) |
+| :---: | :---: |
+| ![Lush grass parting and persistent tire trails](screenshots/gameplay_v003_lush_grass_trails.png) | ![Survey radar showing autonomous weather fronts, herds and hordes](screenshots/gameplay_v003_ecosystem_map.png) |
+
+| Mesh2Motion Wildlife & Bird Flocks (`v0.0.3`) | Sunbaked Sandy Desert & Pot-Free Cacti (`v0.0.3`) |
+| :---: | :---: |
+| ![Rigged deer/elk wildlife herd with soaring birds](screenshots/gameplay_v003_wildlife_herd.png) | ![Sandy dune desert biome with pot-free cacti](screenshots/gameplay_v003_desert_biome.png) |
+
+| Alpine Granite & Glacial Seracs (`v0.0.3`) | Terrain-Following Crater-Free Landmarks (`v0.0.3`) |
+| :---: | :---: |
+| ![Snow-dusted glacial seracs and pale ice boulders](screenshots/gameplay_v003_glacier_seracs.png) | ![Atmospheric Scrubber Alpha sitting cleanly on terrain](screenshots/gameplay_v003_scrubber_no_crater.png) |
+
 ---
 
 ## 🚀 Quick Start (Windows, macOS & Linux)
@@ -100,7 +112,7 @@ With Godot 4.7 export templates installed (`Editor → Manage Export Templates`)
 # Export + create release archives & SHA256SUMS.txt in builds/packages/
 ./build_executables.sh --package
 ```
-Tagging a release (`git tag v0.0.2 && git push origin v0.0.2`) also triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build and publish all three OS packages automatically.
+Tagging a release (`git tag v0.0.3 && git push origin v0.0.3`) also triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build and publish all three OS packages automatically.
 
 ---
 
@@ -118,7 +130,7 @@ Tagging a release (`git tag v0.0.2 && git push origin v0.0.2`) also triggers [`.
   - **Amber Ridge Foothills**: Terraced sandstone plateaus, desert cacti, succulents, and dry scrub.
   - **Mount Boreas High Pass**: Ridged alpine massifs, pine ridges, and mountain crags.
   - **Permafrost Glacial Expanse**: Frozen ice fields, crystal prisms, and glacial spires.
-- **16 Canonical Planetary Landmarks**: Including *Boreas Firewatch Lookout*, *Deep-Range Radar Observatory*, *Overgrown Step Pyramid Ruins*, *Crashed Bush Plane*, *Ancient Sandstone Arch*, *Hidden Pine Ridge Cabin*, *Alpine Summit Lodge*, *Exodus Ark Launch Cradle*, and more.
+- **16 Canonical Planetary Landmarks (`v0.0.3` Terrain-Following)**: Including *Boreas Firewatch Lookout*, *Deep-Range Radar Observatory*, *Overgrown Step Pyramid Ruins*, *Crashed Bush Plane*, *Ancient Sandstone Arch*, *Hidden Pine Ridge Cabin*, *Alpine Summit Lodge*, *Atmospheric Scrubber Alpha*, *Exodus Ark Launch Cradle*, and more — dynamically elevated to match surrounding terrain rims (`max |target - rim| = 3.76m` on seed `42`, eliminating crater walls).
 - **Planetary Topographic Survey Radar (`M`)**: Cached spherical elevation map displaying coastlines, river channels, biome terrain colors, elevation contours, GPS coordinates, and landmark discovery markers.
 
 ### 2. Multi-Block Cities, Villages & Inter-Biome Road Network (`v0.0.2`)
@@ -130,11 +142,18 @@ Tagging a release (`git tag v0.0.2 && git push origin v0.0.2`) also triggers [`.
 - **Destructible Trees, Explosive Barrels & Pooled FX (`DestructionFXPool`, `WeaponFX`)**: RPG-7 and combat impacts fell MultiMesh trees (`spawn_fallen_tree`), trigger explosive red barrel chains, and recycle pooled rigid slabs and debris shards.
 - **Safe-House Base-Building (`BaseBuildManager`, `[B]`)**: Snap doors, reinforced doors, window barricades, firing-port walls, stair ramps, spike barriers, beds (heal + advance to dawn), workbenches (repair + ammo refill), storage crates, and shadow-free lanterns onto building opening sockets.
 
-### 4. Living World NPCs & Biome Looter Camps (`v0.0.2`)
+### 4. Living World NPCs & Biome Looter Camps (`v0.0.2` / `v0.0.3`)
 - **3 Mixamo-Retargeted Humanoid NPC Archetypes (`NPCManager`, `NPCCharacter`)**:
-  - **Neutral Settlers**: Civilian men and women patrolling towns peacefully unless provoked.
-  - **Helper Peacekeepers**: Armed town guards with per-settlement tolerance (`AVOID_CONFLICT` warnings before turning hostile).
-  - **Hostile Looter Raiders**: Guard **8 Biome Looter Camps** (2 per biome with tents, watchtowers, campfires, barricades, and palisades) and engage players, neutrals, helpers, and zombies on sight.
+  - **Neutral Settlers**: Civilian men and women patrolling towns peacefully unless provoked (City `8C/6G`, Village `5C/3G` targets).
+  - **Helper Peacekeepers**: Armed town guards with per-settlement tolerance (`AVOID_CONFLICT` warnings before turning hostile) and outgoing patrols/convoys.
+  - **Hostile Looter Raiders**: Guard **16 Biome Looter Camps** (4 per biome with tents, watchtowers, campfires, barricades, and palisades, 5 raiders per camp) plus **20 autonomous roaming highway looter scout squads**, engaging players, neutrals, helpers, wildlife, and zombies on sight.
+
+### 5. Autonomous Tier-0/1/2 Ecosystem, Wildlife & 60 FPS Governor (`v0.0.3`)
+- **Planetary A-Life That Does Not Revolve Around the Player (`EcosystemSimulator`, `EcosystemSpatialHash`, `EcosystemPersistence`)**: A zero-node, O(1) spatial-hashed simulation ticks the entire 3,000m sphere autonomously — drifting weather fronts, **96 roaming zombie hordes**, **118 wildlife herds**, **24 bird flocks**, **20 roaming highway looter scouts**, **16 fortified looter camps**, and settlement patrols/convoys, even while the player stands still.
+- **Mesh2Motion Wildlife & Zero-Skeleton GPU Proxies (`WildlifeManager`, `AnimalCharacter`, `EcosystemProxyRenderer`)**: 6 rigged mammal species (*Deer, Elk, Caribou, Boar, Wolf, Coyote*) plus soaring *Hawk* and *Tern* bird flocks (`bird_flap.gdshader` vertex flapping). Distant groups (`128–430m`) render as zero-skeleton faceted MultiMesh proxies; nearby groups (`≤145m`) hydrate strictly from existing Tier-0 groups at `1 actor/frame`.
+- **Lush Deformable Grass & Persistent Multi-Day Trails (`LushGrassSystem`, `GrassTrailManager`, `grass_lush.gdshader`)**: Opaque curved tapered blade clumps (`12 tris` LOD0, `3 tris` LOD1, zero alpha discard for hardware Early-Z) with wind sway, live player/car parting, and sparse `ZSTD`-saved `128x128` directional trail maps that bend under tires/feet and regrow over in-game days (faster in rain).
+- **Sunbaked Sand Desert & Asset Polish**: True moisture-driven sandy dunes with grass suppression (`desert_factor`), pot-free cacti, brightened weathered granite alpine rocks, low snow-dusted glacial seracs, shoreline-only coastal cliffs, and `455–465m` horizon-matched culling (eliminating pop-in).
+- **60 FPS `PerformanceMonitor` FrameBudgetGovernor & VRAM Compression**: Calibrated for integrated laptop GPUs (**Intel Iris Xe 1366×768**: `59.3–61.2 FPS`, `p95 17.3–22.0ms`, `242–647` draw calls, `~283µs` sim step) via joint actor caps, shadow/animation LOD tiers, weather particle scaling, optional dynamic render scale (`0.85–1.0×`), and S3TC/ETC2 VRAM-compressed textures.
 
 ### 5. Three Curated V8 Muscle Cars
 Cycle anytime with **`V`** and enter/exit with **`E`**:
@@ -216,6 +235,10 @@ godot --headless --path . -s res://scripts/test_settlements_and_destruction.gd
 godot --headless --path . -s res://scripts/test_enterable_buildings_and_safehouse.gd
 godot --headless --path . -s res://scripts/test_realtime_sketchfab_destruction.gd
 godot --headless --path . -s res://scripts/test_npcs_and_camps.gd
+godot --headless --path . -s res://scripts/test_autonomous_ecosystem.gd
+godot --headless --path . -s res://scripts/test_grass_trails.gd
+godot --headless --path . -s res://scripts/test_phase3_performance_culling.gd
+godot --headless --path . -s res://scripts/test_phase4_asset_pipeline.gd
 godot --headless --path . -s res://tools/road_auditor.gd
 ```
 
@@ -246,4 +269,5 @@ Contributions, bug reports, and ideas are welcome via GitHub Issues & Pull Reque
   - [`assets/models/npcs/ATTRIBUTION.md`](assets/models/npcs/ATTRIBUTION.md)
   - [`assets/models/camps/ATTRIBUTION.md`](assets/models/camps/ATTRIBUTION.md)
   - [`assets/models/base_building/ATTRIBUTION.md`](assets/models/base_building/ATTRIBUTION.md)
+  - [`assets/models/wildlife/ATTRIBUTION.md`](assets/models/wildlife/ATTRIBUTION.md)
   - [`SKETCHFAB_ASSETS_REPORT.md`](SKETCHFAB_ASSETS_REPORT.md)

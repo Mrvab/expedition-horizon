@@ -749,7 +749,7 @@ func _build_visuals_and_physics() -> void:
 		mi.name = "GlassMesh_%d" % i if bool(ve["is_glass"]) else "BuildingMesh_%d" % i
 		mi.mesh = ve["mesh"]
 		mi.transform = ve["xform"]
-		mi.visibility_range_end = 480.0
+		mi.visibility_range_end = 360.0
 		mi.visibility_range_end_margin = 20.0
 		if bool(ve["is_glass"]):
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

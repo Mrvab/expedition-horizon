@@ -25,12 +25,20 @@ var hud: Node = null
 var vehicle_camera: Node = null
 var world_streamer_ref: Node = null
 var npc_manager: Node = null
+var wildlife_manager: Node = null
+var ecosystem_sim: RefCounted = null
+var perf_monitor: Node = null
+var weather_system: Node = null
+var autonomous_mode: bool = false # Enabled by MainGame once EcosystemSimulator is attached
 var is_on_foot: bool = true
 
 var zombies: Array[ZombieCharacterClass] = []
+var _zombie_pool: Array[ZombieCharacterClass] = []
+const MAX_ZOMBIE_POOL: int = 16
 var total_defeated: int = 0
 var _spawn_timer: float = 0.8
 var _dash_hit_cooldowns: Dictionary = {}
+var _last_grass_pos: Dictionary = {} # instance_id -> Vector3
 
 signal zombie_defeated(total_count: int, variant_name: String)
 
@@ -71,6 +79,18 @@ func set_npc_manager(nm: Node) -> void:
 		if is_instance_valid(z):
 			z.npc_mgr_ref = nm
 
+func set_ecosystem_refs(eco_sim: RefCounted, wm: Node, pm: Node, wx: Node, enable_autonomous: bool = true) -> void:
+	ecosystem_sim = eco_sim
+	wildlife_manager = wm
+	perf_monitor = pm
+	weather_system = wx
+	autonomous_mode = enable_autonomous
+	for z in zombies:
+		if is_instance_valid(z):
+			z.wildlife_mgr_ref = wm
+			z.perf_monitor_ref = pm
+			z.weather_ref = wx
+
 func set_active_vehicle(veh: Node3D) -> void:
 	active_vehicle = veh
 	for z in zombies:
@@ -100,11 +120,42 @@ func _physics_process(delta: float) -> void:
 	_prune_dash_cooldowns(delta)
 	_check_vehicle_impacts()
 	_check_player_dash_impacts()
+	_stamp_zombie_grass_trails()
 
-	_spawn_timer -= delta
-	if _spawn_timer <= 0.0:
-		_spawn_timer = 0.65
-		_maintain_population()
+	if not autonomous_mode:
+		_spawn_timer -= delta
+		if _spawn_timer <= 0.0:
+			_spawn_timer = 0.65
+			_maintain_population()
+	else:
+		_spawn_timer -= delta
+		if _spawn_timer <= 0.0:
+			_spawn_timer = 0.75
+			_reap_dead_zombies()
+
+func _stamp_zombie_grass_trails() -> void:
+	if not world_streamer_ref or not is_instance_valid(world_streamer_ref) or not world_streamer_ref.has_method("stamp_grass_trail"):
+		return
+	for z in zombies:
+		if not is_instance_valid(z) or z.ai_state == ZombieCharacterClass.AIState.DEAD:
+			continue
+		if not z.is_on_floor():
+			continue
+		var zid: int = z.get_instance_id()
+		var pos: Vector3 = z.global_position
+		if not _last_grass_pos.has(zid):
+			_last_grass_pos[zid] = pos
+			continue
+		var prev: Vector3 = _last_grass_pos[zid]
+		var d_sq: float = pos.distance_squared_to(prev)
+		if d_sq > 25.0:
+			_last_grass_pos[zid] = pos
+			continue
+		if d_sq < 0.55 * 0.55:
+			continue
+		var is_brute: bool = (z.variant == ZombieCharacterClass.ZombieVariant.BRUTE)
+		world_streamer_ref.stamp_grass_trail(prev, pos, 0.50 if is_brute else 0.34, 0.92 if is_brute else 0.72, 0.22 if is_brute else 0.10)
+		_last_grass_pos[zid] = pos
 
 func _prune_dash_cooldowns(delta: float) -> void:
 	var expired: Array = []
@@ -284,6 +335,77 @@ func apply_explosion_damage(
 		audio_manager.play_zombie_hit_sfx(0, impact_pos)
 	return hits
 
+func _acquire_zombie_from_pool() -> ZombieCharacterClass:
+	while not _zombie_pool.is_empty():
+		var cand: ZombieCharacterClass = _zombie_pool.pop_back()
+		if is_instance_valid(cand):
+			return cand
+	return null
+
+func _recycle_zombie(z: ZombieCharacterClass) -> void:
+	if z == null or not is_instance_valid(z):
+		return
+	_last_grass_pos.erase(z.get_instance_id())
+	_dash_hit_cooldowns.erase(z.get_instance_id())
+	if _zombie_pool.size() >= MAX_ZOMBIE_POOL:
+		z.queue_free()
+		return
+	z.group_id = -1
+	z.member_id = -1
+	z.deactivate_to_pool()
+	_zombie_pool.append(z)
+
+func _reap_dead_zombies() -> void:
+	var night_flag: bool = _is_night_time()
+	for i in range(zombies.size() - 1, -1, -1):
+		var z: ZombieCharacterClass = zombies[i]
+		if not is_instance_valid(z):
+			zombies.remove_at(i)
+			continue
+		z.is_night_alert = night_flag
+		if z.ai_state == ZombieCharacterClass.AIState.DEAD and z.dead_elapsed >= corpse_linger_seconds:
+			zombies.remove_at(i)
+			_recycle_zombie(z)
+
+func spawn_hydrated_zombie(
+	p_group_id: int,
+	p_member_id: int,
+	variant_idx: int,
+	p_hp: float,
+	world_pos: Vector3,
+	face_dir: Vector3,
+	p_eco_target_dir: Vector3 = Vector3.ZERO
+) -> ZombieCharacterClass:
+	var v: ZombieCharacterClass.ZombieVariant = clampi(variant_idx, 0, 2) as ZombieCharacterClass.ZombieVariant
+	var z: ZombieCharacterClass = spawn_zombie_at(v, world_pos, face_dir)
+	if z:
+		z.group_id = p_group_id
+		z.member_id = p_member_id
+		z.eco_target_dir = p_eco_target_dir
+		z.health = clampf(p_hp, 1.0, z.max_health)
+	return z
+
+func dehydrate_group(p_group_id: int) -> Vector3:
+	var sum_dir := Vector3.ZERO
+	var count: int = 0
+	for i in range(zombies.size() - 1, -1, -1):
+		var z: ZombieCharacterClass = zombies[i]
+		if not is_instance_valid(z):
+			zombies.remove_at(i)
+			continue
+		if z.group_id != p_group_id:
+			continue
+		if z.ai_state != ZombieCharacterClass.AIState.DEAD:
+			sum_dir += z.global_position.normalized()
+			count += 1
+			if ecosystem_sim:
+				ecosystem_sim.sync_member_damage(p_group_id, z.member_id, z.health, true)
+		elif ecosystem_sim:
+			ecosystem_sim.sync_member_damage(p_group_id, z.member_id, 0.0, false)
+		zombies.remove_at(i)
+		_recycle_zombie(z)
+	return (sum_dir / float(count)).normalized() if count > 0 else Vector3.ZERO
+
 func _maintain_population() -> void:
 	var focus: Node3D = _get_focus_node()
 	if not focus or not is_instance_valid(focus) or not biome_manager:
@@ -301,8 +423,8 @@ func _maintain_population() -> void:
 		z.is_night_alert = night_flag
 		var dist: float = z.global_position.distance_to(focus_pos)
 		if (z.ai_state == ZombieCharacterClass.AIState.DEAD and z.dead_elapsed >= corpse_linger_seconds) or dist > despawn_dist:
-			z.queue_free()
 			zombies.remove_at(i)
+			_recycle_zombie(z)
 
 	if zombies.size() >= max_active_zombies:
 		return
@@ -383,27 +505,32 @@ func spawn_zombie_at(
 	world_pos: Vector3,
 	face_dir: Vector3 = Vector3.FORWARD
 ) -> ZombieCharacterClass:
-	var z: ZombieCharacterClass = ZombieScene.instantiate() as ZombieCharacterClass
-	z.variant = variant
-	z.name = "Zombie_%s_%d" % [z.get_variant_id(), zombies.size()]
-	add_child(z)
-
+	var z: ZombieCharacterClass = _acquire_zombie_from_pool()
+	if z == null:
+		z = ZombieScene.instantiate() as ZombieCharacterClass
+		z.variant = variant
+		z.name = "Zombie_%s_%d" % [z.get_variant_id(), zombies.size()]
+		add_child(z)
+		z.died.connect(_on_zombie_died)
 	var surf_dir: Vector3 = world_pos.normalized() if world_pos.length_squared() > 1.0 else Vector3.UP
-	z.global_position = world_pos
-	z.spawn_anchor_dir = surf_dir
-	z.align_to_surface_normal(surf_dir, face_dir)
+	z.reset_for_pool_spawn(variant, world_pos, face_dir)
 	z.set_biome_manager(biome_manager)
 	z.target_node = player_character
 	z.vehicle_target = active_vehicle
 	z.audio_mgr_ref = audio_manager
 	z.npc_mgr_ref = npc_manager
+	z.wildlife_mgr_ref = wildlife_manager
+	z.perf_monitor_ref = perf_monitor
+	z.weather_ref = weather_system
 	z.is_night_alert = _is_night_time()
 
-	z.died.connect(_on_zombie_died)
 	zombies.append(z)
 	return z
 
 func _on_zombie_died(z: Node3D) -> void:
+	var zc := z as ZombieCharacterClass
+	if zc and ecosystem_sim and zc.group_id > 0:
+		ecosystem_sim.sync_member_damage(zc.group_id, zc.member_id, 0.0, false)
 	total_defeated += 1
 	var v_name: String = z.get_display_name() if z.has_method("get_display_name") else "Zombie"
 	zombie_defeated.emit(total_defeated, v_name)
@@ -452,5 +579,10 @@ func clear_all_zombies() -> void:
 		if is_instance_valid(z):
 			z.queue_free()
 	zombies.clear()
+	for pz in _zombie_pool:
+		if is_instance_valid(pz):
+			pz.queue_free()
+	_zombie_pool.clear()
 	_dash_hit_cooldowns.clear()
+	_last_grass_pos.clear()
 	_spawn_timer = 0.8

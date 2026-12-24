@@ -82,6 +82,7 @@ static var landmark_scenes: Dictionary = {}
 static var _landmark_shape_cache: Dictionary = {}
 
 static var meshes_loaded: bool = false
+static var enable_legacy_grass_tufts: bool = false
 
 static func get_grass_material() -> ShaderMaterial:
 	_setup_grass_tuft_mesh()
@@ -849,8 +850,11 @@ static func build_vegetation_data_spherical(
 
 			# Curated biome Park landscaping inside settlement park zones
 			if in_settlement_park:
+				var settlement_desert_f: float = 0.0
+				if settlement_biome == 1:
+					settlement_desert_f = BiomeManagerClass.compute_desert_factor(weights, moist, river_f)
 				_spawn_settlement_park_slot(
-					settlement_biome, settlement_park_sd, cell_hash, slot_roll, sub_rand,
+					settlement_biome, settlement_park_sd, settlement_desert_f, cell_hash, slot_roll, sub_rand,
 					sphere_dir, norm, pos, rot_y, scale_var, tree_colliders, rock_colliders,
 					jungle_trees, palms, palms_bend, bushes_jungle, ferns, flower_meadows, clovers,
 					savanna_plateaus, autumn_oaks, birches, desert_cacti, cactus_clusters, succulents,
@@ -874,12 +878,13 @@ static func build_vegetation_data_spherical(
 					pines, pines_sketchfab, pines_detailed, pines_round, snowy_pines, birches, mtn_rocks, scree_boulders,
 					cairns, flower_meadows, ferns, fallen_logs, tree_stumps)
 			elif weights["jungle"] >= weights["foothills"]:
-				_spawn_jungle_slot(cell_hash, slot_roll, sub_rand, clus, slope, is_shoreline, river_f,
+				_spawn_jungle_slot(cell_hash, slot_roll, sub_rand, clus, slope, elev, is_shoreline, river_f,
 					sphere_dir, norm, pos, rot_y, scale_var, tree_colliders, rock_colliders,
 					jungle_trees, palms, palms_bend, bushes_jungle, ferns, flower_meadows, clovers,
 					mushrooms, moss_rocks, coastal_cliffs, fallen_logs, tree_stumps)
 			else:
-				_spawn_foothills_slot(cell_hash, slot_roll, sub_rand, clus, slope, moist, is_shoreline,
+				var desert_f: float = BiomeManagerClass.compute_desert_factor(weights, moist, river_f)
+				_spawn_foothills_slot(cell_hash, slot_roll, sub_rand, clus, slope, elev, moist, river_f, desert_f, is_shoreline,
 					sphere_dir, norm, pos, rot_y, scale_var, biome_mgr, tree_colliders, rock_colliders,
 					savanna_plateaus, autumn_oaks, birches, palms_bend, desert_cacti, cactus_clusters, succulents, thornbushes,
 					canyon_rocks, desert_boulders, desert_spires, coastal_cliffs, flower_meadows, ruin_stone_arches,
@@ -955,7 +960,7 @@ static func _record_slot_growth(
 # ==============================================================================
 
 static func _spawn_settlement_park_slot(
-	s_biome: int, park_sd: float, cell_hash: float, slot_roll: float, sub_rand: float,
+	s_biome: int, park_sd: float, desert_f: float, cell_hash: float, slot_roll: float, sub_rand: float,
 	sphere_dir: Vector3, norm: Vector3, pos: Vector3, rot_y: float, scale_var: float,
 	tree_colliders: Array, rock_colliders: Array,
 	jungle_trees: Array[Transform3D], palms: Array[Transform3D], palms_bend: Array[Transform3D],
@@ -988,7 +993,7 @@ static func _spawn_settlement_park_slot(
 				ferns.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.50, 0.05))
 			else:
 				clovers.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.90, 0.04))
-	elif s_biome == 1: # Foothills Oasis & Cactus Garden
+	elif s_biome == 1: # Foothills Oasis (cacti ONLY inside actual Desert settlements!)
 		if near_edge and slot_roll > 0.58:
 			if sub_rand < 0.55:
 				autumn_oaks.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.88, 0.25))
@@ -997,14 +1002,20 @@ static func _spawn_settlement_park_slot(
 				savanna_plateaus.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.86, 0.25))
 				tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.52 * park_scale, "height": 6.5})
 		elif slot_roll > 0.28:
-			if sub_rand < 0.35:
-				cactus_clusters.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.95, 0.08))
-			elif sub_rand < 0.62:
-				succulents.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.85, 0.05))
-			elif sub_rand < 0.85:
-				flower_meadows.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.85, 0.05))
+			if desert_f >= 0.55:
+				if sub_rand < 0.36:
+					cactus_clusters.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.90, 0.08))
+				elif sub_rand < 0.68:
+					succulents.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.80, 0.05))
+				else:
+					desert_cacti.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.88, 0.10))
 			else:
-				desert_cacti.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.95, 0.10))
+				if sub_rand < 0.45:
+					flower_meadows.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.85, 0.05))
+				elif sub_rand < 0.78:
+					bushes_jungle.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.74, 0.08))
+				else:
+					clovers.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.86, 0.04))
 	elif s_biome == 2: # Mountain Alpine Pine Commons
 		if near_edge and slot_roll > 0.56:
 			if sub_rand < 0.45:
@@ -1040,7 +1051,7 @@ static func _spawn_settlement_park_slot(
 				crystals.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, park_scale, 0.65, 0.15))
 
 static func _spawn_jungle_slot(
-	cell_hash: float, slot_roll: float, sub_rand: float, clus: float, slope: float,
+	cell_hash: float, slot_roll: float, sub_rand: float, clus: float, slope: float, elev: float,
 	is_shoreline: bool, river_f: float,
 	sphere_dir: Vector3, norm: Vector3, pos: Vector3, rot_y: float, scale_var: float,
 	tree_colliders: Array, rock_colliders: Array,
@@ -1049,20 +1060,21 @@ static func _spawn_jungle_slot(
 	clovers: Array[Transform3D], mushrooms: Array[Transform3D], moss_rocks: Array[Transform3D],
 	coastal_cliffs: Array[Transform3D], fallen_logs: Array[Transform3D], tree_stumps: Array[Transform3D]
 ) -> void:
-	# Steep river/coastal bluffs get mossy rocks & coastal cliffs
+	# Coastal bluffs ONLY near true ocean shoreline; modest embedded mossy rocks inland
 	if slope <= 0.84:
-		if slot_roll > 0.45:
-			if slope <= 0.74 and sub_rand < 0.45:
-				var tr := _make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.95, 0.65)
+		if slot_roll > 0.72:
+			var is_ocean_bluff: bool = (elev < BiomeManagerClass.WATER_LEVEL + 3.4 and river_f < 0.25 and slope <= 0.76)
+			if is_ocean_bluff and sub_rand < 0.45:
+				var tr := _make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.78, 0.85)
 				coastal_cliffs.append(tr)
-				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.6 * scale_var})
+				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.35 * scale_var})
 			else:
-				var tr := _make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.25)
+				var tr := _make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.68, 0.36)
 				moss_rocks.append(tr)
-				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.1 * scale_var})
+				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.78 * scale_var})
 		return
 
-	# Shoreline / riverbanks: palm groves, mossy boulders, ferns, logs
+	# Shoreline / riverbanks: palm groves, sparse mossy boulders, ferns, logs
 	if is_shoreline:
 		if slot_roll > 0.72:
 			if sub_rand < 0.55:
@@ -1073,9 +1085,9 @@ static func _spawn_jungle_slot(
 				var tr := _make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.30)
 				palms.append(tr)
 				tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.45 * scale_var, "height": 8.0})
-		elif slot_roll > 0.45:
-			if sub_rand < 0.35:
-				moss_rocks.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.95, 0.25))
+		elif slot_roll > 0.54:
+			if sub_rand < 0.22 and slot_roll > 0.78:
+				moss_rocks.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.64, 0.32))
 			elif sub_rand < 0.70:
 				ferns.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.48, 0.05))
 			else:
@@ -1096,17 +1108,17 @@ static func _spawn_jungle_slot(
 			var tr := _make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.30)
 			palms_bend.append(tr)
 			tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.45 * scale_var, "height": 6.5})
-	elif slot_roll > 0.36:
+	elif slot_roll > 0.44:
 		# Dense tropical understory flora
-		if sub_rand < 0.24:
+		if sub_rand < 0.22:
 			bushes_jungle.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.82, 0.10))
-		elif sub_rand < 0.46:
+		elif sub_rand < 0.42:
 			ferns.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.48, 0.05))
-		elif sub_rand < 0.66:
+		elif sub_rand < 0.64:
 			flower_meadows.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.85, 0.06))
 		elif sub_rand < 0.82:
 			clovers.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.90, 0.04))
-		elif sub_rand < 0.91:
+		elif sub_rand < 0.88:
 			mushrooms.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.85, 0.04))
 		elif fmod(cell_hash * 89.0, 1.0) < 0.5:
 			tree_stumps.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.10))
@@ -1126,15 +1138,15 @@ static func _spawn_alpine_slot(
 ) -> void:
 	var is_high_snow: bool = (elev > 58.0)
 
-	# Steep mountain slopes -> granite cliffs & scree boulders
+	# Steep mountain slopes -> granite cliffs & scree boulders (natural sparse outcrops)
 	if slope <= 0.83:
-		if slot_roll > 0.42:
-			if slope <= 0.74 and sub_rand < 0.50:
-				mtn_rocks.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.75))
-				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.6 * scale_var})
+		if slot_roll > 0.66:
+			if slope <= 0.75 and sub_rand < 0.46:
+				mtn_rocks.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.76, 0.82))
+				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.3 * scale_var})
 			else:
-				scree_boulders.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.35))
-				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.2 * scale_var})
+				scree_boulders.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.66, 0.56))
+				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.88 * scale_var})
 		return
 
 	# Navigation cairns on high alpine passes
@@ -1165,7 +1177,10 @@ static func _spawn_alpine_slot(
 			tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.45 * scale_var, "height": 6.0})
 	elif slot_roll > 0.45:
 		if is_high_snow:
-			scree_boulders.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.85, 0.35))
+			# Sparse clustered alpine rock aprons instead of littering smooth snowfields
+			if clus > 0.62 and slot_roll > 0.84:
+				scree_boulders.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.56, 0.58))
+				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.72 * scale_var})
 		elif sub_rand < 0.42:
 			flower_meadows.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.78, 0.06))
 		elif sub_rand < 0.72:
@@ -1184,38 +1199,39 @@ static func _spawn_glacier_slot(
 	coastal_cliffs: Array[Transform3D], frost_grasses: Array[Transform3D], snowdrops: Array[Transform3D]
 ) -> void:
 	if slope <= 0.82:
-		if slot_roll > 0.42:
-			if is_shoreline and sub_rand < 0.45:
-				coastal_cliffs.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.95, 0.60))
-				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.6 * scale_var})
-			elif sub_rand < 0.65:
-				ice_boulders.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.42))
-				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.5 * scale_var})
-			else:
-				ice_spires.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.90, 0.55))
+		if slot_roll > 0.72:
+			if is_shoreline and elev < BiomeManagerClass.WATER_LEVEL + 3.4 and sub_rand < 0.42:
+				coastal_cliffs.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.76, 0.82))
 				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.3 * scale_var})
+			elif sub_rand < 0.65:
+				ice_boulders.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.62, 0.66))
+				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.95 * scale_var})
+			else:
+				ice_spires.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.82, 0.62))
+				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.15 * scale_var})
 		return
 
-	if slot_roll > 0.72:
-		if sub_rand < 0.34:
-			ice_spires.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.95, 0.50))
-			rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.3 * scale_var})
-		elif sub_rand < 0.72:
-			ice_boulders.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.95, 0.40))
-			rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.4 * scale_var})
+	# Keep flat glacier snowfields clean & drivable: rare embedded outcrops and gentle frost flora
+	if slot_roll > 0.90:
+		if sub_rand < 0.24:
+			ice_spires.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.70, 0.58))
+			rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.0 * scale_var})
+		elif sub_rand < 0.76:
+			ice_boulders.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.54, 0.64))
+			rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.85 * scale_var})
 		else:
-			crystals.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.90, 0.22))
-	elif slot_roll > 0.44:
-		if sub_rand < 0.52:
+			crystals.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.56, 0.30))
+	elif slot_roll > 0.46:
+		if sub_rand < 0.56:
 			frost_grasses.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.90, 0.05))
-		elif sub_rand < 0.82:
+		elif sub_rand < 0.90:
 			snowdrops.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.95, 0.04))
-		else:
-			crystals.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.70, 0.20))
+		elif slot_roll > 0.82:
+			crystals.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.48, 0.26))
 
 static func _spawn_foothills_slot(
-	cell_hash: float, slot_roll: float, sub_rand: float, clus: float, slope: float, moist: float,
-	is_shoreline: bool,
+	cell_hash: float, slot_roll: float, sub_rand: float, clus: float, slope: float, elev: float, moist: float,
+	river_f: float, desert_f: float, is_shoreline: bool,
 	sphere_dir: Vector3, norm: Vector3, pos: Vector3, rot_y: float, scale_var: float, biome_mgr: BiomeManagerClass,
 	tree_colliders: Array, rock_colliders: Array,
 	savanna_plateaus: Array[Transform3D], autumn_oaks: Array[Transform3D], birches: Array[Transform3D],
@@ -1224,23 +1240,24 @@ static func _spawn_foothills_slot(
 	coastal_cliffs: Array[Transform3D], flower_meadows: Array[Transform3D], ruin_stone_arches: Array[Transform3D],
 	camp_tents: Array[Transform3D], camp_fences: Array[Transform3D], campfires: Array[Transform3D]
 ) -> void:
-	var is_arid: bool = (moist < -0.10)
+	var is_desert: bool = (desert_f >= 0.65)
+	var is_arid_rock: bool = (desert_f >= 0.50)
 
-	# Canyon slopes & mesa rims -> stratified sandstone cliffs, desert spires & boulders
-	if slope <= 0.83:
-		if slot_roll > 0.44:
-			if is_shoreline and sub_rand < 0.45:
-				coastal_cliffs.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.95, 0.65))
-				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.6 * scale_var})
-			elif sub_rand < 0.42:
-				canyon_rocks.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.92, 0.72))
-				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.6 * scale_var})
-			elif sub_rand < 0.68:
-				desert_spires.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.90, 0.60))
-				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.5 * scale_var})
-			else:
-				desert_boulders.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.35))
+	# Canyon slopes & mesa rims -> stratified sandstone cliffs & spires ONLY in arid desert zones
+	if slope <= 0.82:
+		if slot_roll > 0.62:
+			if is_shoreline and elev < BiomeManagerClass.WATER_LEVEL + 3.4 and river_f < 0.25 and sub_rand < 0.42:
+				coastal_cliffs.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.78, 0.82))
+				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.35 * scale_var})
+			elif is_arid_rock and slope <= 0.80 and sub_rand < 0.40:
+				canyon_rocks.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.76, 0.85))
+				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.3 * scale_var})
+			elif is_arid_rock and slope <= 0.80 and sub_rand < 0.64:
+				desert_spires.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.72, 0.72))
 				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 1.2 * scale_var})
+			else:
+				desert_boulders.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.68, 0.52))
+				rock_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.90 * scale_var})
 		return
 
 	# Occasional explorer bivouac or weathered ruin arch on flat scenic overlook
@@ -1264,13 +1281,13 @@ static func _spawn_foothills_slot(
 		if slot_roll > 0.75:
 			palms_bend.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.28))
 			tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.45 * scale_var, "height": 7.0})
-		elif slot_roll > 0.45:
-			desert_boulders.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.9, 0.32))
+		elif slot_roll > 0.78:
+			desert_boulders.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.62, 0.44))
 		return
 
-	# Trees: Savanna flat-top plateau trees, autumn oaks, birches
-	if clus > 0.42 and slot_roll > 0.79:
-		if is_arid or sub_rand < 0.45:
+	# Trees: Savanna flat-top plateau trees, autumn oaks, birches (suppressed inside sandy desert!)
+	if not is_desert and clus > 0.42 and slot_roll > 0.79:
+		if sub_rand < 0.45:
 			savanna_plateaus.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.30))
 			tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.55 * scale_var, "height": 7.0})
 		elif sub_rand < 0.78:
@@ -1279,74 +1296,80 @@ static func _spawn_foothills_slot(
 		else:
 			birches.append(_make_tree_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.0, 0.30))
 			tree_colliders.append({"pos": pos, "dir": sphere_dir, "radius": 0.45 * scale_var, "height": 6.5})
-	elif slot_roll > 0.42:
-		if is_arid:
-			if sub_rand < 0.28:
-				desert_cacti.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.10, 0.12))
-			elif sub_rand < 0.50:
-				cactus_clusters.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 1.05, 0.10))
-			elif sub_rand < 0.72:
-				succulents.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.80, 0.05))
+	elif slot_roll > 0.48:
+		if is_desert:
+			# Cacti & succulents live EXCLUSIVELY inside true sandy desert regions
+			if sub_rand < 0.30:
+				desert_cacti.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.96, 0.14))
+			elif sub_rand < 0.54:
+				cactus_clusters.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.94, 0.12))
+			elif sub_rand < 0.76:
+				succulents.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.78, 0.06))
 			elif sub_rand < 0.90:
-				thornbushes.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.88, 0.08))
-			else:
-				desert_boulders.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.85, 0.30))
+				thornbushes.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.85, 0.08))
+			elif slot_roll > 0.82:
+				desert_boulders.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.62, 0.46))
 		else:
-			if sub_rand < 0.42:
-				flower_meadows.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.82, 0.06))
-			elif sub_rand < 0.75:
+			# Green savanna / rolling grass foothills: ZERO cacti!
+			if sub_rand < 0.55:
+				flower_meadows.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.84, 0.06))
+			elif sub_rand < 0.85:
 				thornbushes.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.80, 0.08))
 			else:
-				succulents.append(_make_flora_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.72, 0.05))
+				# Sparse embedded grassland stones only on steeper pockets
+				if slot_roll > 0.88:
+					desert_boulders.append(_make_rock_transform(sphere_dir, norm, pos, rot_y, scale_var, 0.54, 0.42))
 
 # ==============================================================================
 # MULTIMESH CONFIG & APPLICATION
 # ==============================================================================
 
 static func _get_mesh_config(key: String) -> Dictionary:
+	# Horizon-matched cull distances (vegetation_distance = 440m) prevent sudden pop-in;
+	# directional shadows stay on tall trees/cliffs/spires/ruins while boulders/cacti run shadow=OFF for 60 FPS Iris Xe.
 	match key:
-		"jungle_giant": return {"mesh": mesh_jungle_giant, "cull": 320.0, "shadow": true}
-		"palm": return {"mesh": mesh_palm, "cull": 280.0, "shadow": true}
-		"palm_bend": return {"mesh": mesh_palm_bend, "cull": 280.0, "shadow": true}
-		"pine": return {"mesh": mesh_pine, "cull": 320.0, "shadow": true}
-		"pine_sketchfab": return {"mesh": mesh_pine_sketchfab, "cull": 300.0, "shadow": true}
-		"pine_detailed": return {"mesh": mesh_pine_detailed, "cull": 320.0, "shadow": true}
-		"pine_round": return {"mesh": mesh_pine_round, "cull": 280.0, "shadow": true}
-		"snowy_pine": return {"mesh": mesh_snowy_pine, "cull": 320.0, "shadow": true}
-		"birch": return {"mesh": mesh_birch, "cull": 270.0, "shadow": true}
-		"savanna_plateau": return {"mesh": mesh_savanna_plateau, "cull": 300.0, "shadow": true}
-		"autumn_oak": return {"mesh": mesh_autumn_oak, "cull": 300.0, "shadow": true}
-		"ice_spire": return {"mesh": mesh_ice_spire, "cull": 280.0, "shadow": true}
-		"mossy_rock": return {"mesh": mesh_mossy_rock, "cull": 160.0, "shadow": true}
-		"mountain_rock": return {"mesh": mesh_mountain_rock, "cull": 200.0, "shadow": true}
-		"scree_boulder": return {"mesh": mesh_scree_boulder, "cull": 160.0, "shadow": true}
-		"cairn": return {"mesh": mesh_cairn, "cull": 140.0, "shadow": true}
-		"ice_boulder": return {"mesh": mesh_ice_boulder, "cull": 180.0, "shadow": true}
-		"coastal_cliff": return {"mesh": mesh_coastal_cliff, "cull": 210.0, "shadow": true}
-		"desert_cactus": return {"mesh": mesh_desert_cactus, "cull": 160.0, "shadow": true}
-		"cactus_cluster": return {"mesh": mesh_cactus_cluster, "cull": 140.0, "shadow": true}
-		"canyon_rock": return {"mesh": mesh_canyon_rock, "cull": 200.0, "shadow": true}
-		"desert_boulder": return {"mesh": mesh_desert_boulder, "cull": 160.0, "shadow": true}
-		"desert_spire": return {"mesh": mesh_desert_spire, "cull": 220.0, "shadow": true}
-		"camp_tent": return {"mesh": mesh_camp_tent, "cull": 180.0, "shadow": true}
-		"camp_fence": return {"mesh": mesh_camp_fence, "cull": 150.0, "shadow": true}
-		"campfire": return {"mesh": mesh_campfire, "cull": 140.0, "shadow": false}
-		"ruin_obelisk": return {"mesh": mesh_ruin_obelisk, "cull": 220.0, "shadow": true}
-		"ruin_column": return {"mesh": mesh_ruin_column, "cull": 200.0, "shadow": true}
-		"ruin_stone_arch": return {"mesh": mesh_ruin_stone_arch, "cull": 240.0, "shadow": true}
-		"bush_jungle": return {"mesh": mesh_bush_jungle, "cull": 95.0, "shadow": false}
-		"fern": return {"mesh": mesh_fern, "cull": 85.0, "shadow": false}
-		"flower_meadow": return {"mesh": mesh_flower_meadow, "cull": 80.0, "shadow": false}
-		"clover": return {"mesh": mesh_clover, "cull": 75.0, "shadow": false}
-		"mushrooms": return {"mesh": mesh_mushrooms, "cull": 70.0, "shadow": false}
-		"fallen_log": return {"mesh": mesh_fallen_log, "cull": 110.0, "shadow": false}
-		"tree_stump": return {"mesh": mesh_tree_stump, "cull": 100.0, "shadow": false}
-		"water_lily": return {"mesh": mesh_water_lily, "cull": 85.0, "shadow": false}
-		"glacier_crystal": return {"mesh": mesh_glacier_crystal, "cull": 110.0, "shadow": false}
-		"frost_grass": return {"mesh": mesh_frost_grass, "cull": 85.0, "shadow": false}
-		"snowdrops": return {"mesh": mesh_snowdrops, "cull": 80.0, "shadow": false}
-		"desert_succulent": return {"mesh": mesh_desert_succulent, "cull": 85.0, "shadow": false}
-		"savanna_thornbush": return {"mesh": mesh_savanna_thornbush, "cull": 100.0, "shadow": false}
+		"jungle_giant": return {"mesh": mesh_jungle_giant, "cull": 465.0, "margin": 35.0, "shadow": true}
+		"palm": return {"mesh": mesh_palm, "cull": 465.0, "margin": 35.0, "shadow": true}
+		"palm_bend": return {"mesh": mesh_palm_bend, "cull": 465.0, "margin": 35.0, "shadow": true}
+		"pine": return {"mesh": mesh_pine, "cull": 465.0, "margin": 35.0, "shadow": true}
+		"pine_sketchfab": return {"mesh": mesh_pine_sketchfab, "cull": 465.0, "margin": 35.0, "shadow": true}
+		"pine_detailed": return {"mesh": mesh_pine_detailed, "cull": 465.0, "margin": 35.0, "shadow": true}
+		"pine_round": return {"mesh": mesh_pine_round, "cull": 465.0, "margin": 35.0, "shadow": true}
+		"snowy_pine": return {"mesh": mesh_snowy_pine, "cull": 465.0, "margin": 35.0, "shadow": true}
+		"birch": return {"mesh": mesh_birch, "cull": 465.0, "margin": 35.0, "shadow": true}
+		"savanna_plateau": return {"mesh": mesh_savanna_plateau, "cull": 465.0, "margin": 35.0, "shadow": true}
+		"autumn_oak": return {"mesh": mesh_autumn_oak, "cull": 465.0, "margin": 35.0, "shadow": true}
+		"ice_spire": return {"mesh": mesh_ice_spire, "cull": 465.0, "margin": 35.0, "shadow": true}
+		"mountain_rock": return {"mesh": mesh_mountain_rock, "cull": 465.0, "margin": 35.0, "shadow": true}
+		"coastal_cliff": return {"mesh": mesh_coastal_cliff, "cull": 465.0, "margin": 35.0, "shadow": true}
+		"canyon_rock": return {"mesh": mesh_canyon_rock, "cull": 465.0, "margin": 35.0, "shadow": true}
+		"desert_spire": return {"mesh": mesh_desert_spire, "cull": 465.0, "margin": 35.0, "shadow": true}
+		"camp_tent": return {"mesh": mesh_camp_tent, "cull": 465.0, "margin": 35.0, "shadow": true}
+		"ruin_obelisk": return {"mesh": mesh_ruin_obelisk, "cull": 465.0, "margin": 35.0, "shadow": true}
+		"ruin_column": return {"mesh": mesh_ruin_column, "cull": 465.0, "margin": 35.0, "shadow": true}
+		"ruin_stone_arch": return {"mesh": mesh_ruin_stone_arch, "cull": 465.0, "margin": 35.0, "shadow": true}
+		"mossy_rock": return {"mesh": mesh_mossy_rock, "cull": 455.0, "margin": 35.0, "shadow": false}
+		"scree_boulder": return {"mesh": mesh_scree_boulder, "cull": 455.0, "margin": 35.0, "shadow": false}
+		"cairn": return {"mesh": mesh_cairn, "cull": 455.0, "margin": 35.0, "shadow": false}
+		"ice_boulder": return {"mesh": mesh_ice_boulder, "cull": 455.0, "margin": 35.0, "shadow": false}
+		"desert_cactus": return {"mesh": mesh_desert_cactus, "cull": 455.0, "margin": 35.0, "shadow": false}
+		"cactus_cluster": return {"mesh": mesh_cactus_cluster, "cull": 455.0, "margin": 35.0, "shadow": false}
+		"desert_boulder": return {"mesh": mesh_desert_boulder, "cull": 455.0, "margin": 35.0, "shadow": false}
+		"camp_fence": return {"mesh": mesh_camp_fence, "cull": 455.0, "margin": 35.0, "shadow": false}
+		"campfire": return {"mesh": mesh_campfire, "cull": 180.0, "margin": 28.0, "shadow": false}
+		"bush_jungle": return {"mesh": mesh_bush_jungle, "cull": 165.0, "margin": 28.0, "shadow": false}
+		"fern": return {"mesh": mesh_fern, "cull": 160.0, "margin": 28.0, "shadow": false}
+		"flower_meadow": return {"mesh": mesh_flower_meadow, "cull": 155.0, "margin": 28.0, "shadow": false}
+		"clover": return {"mesh": mesh_clover, "cull": 145.0, "margin": 28.0, "shadow": false}
+		"mushrooms": return {"mesh": mesh_mushrooms, "cull": 140.0, "margin": 28.0, "shadow": false}
+		"fallen_log": return {"mesh": mesh_fallen_log, "cull": 185.0, "margin": 28.0, "shadow": false}
+		"tree_stump": return {"mesh": mesh_tree_stump, "cull": 185.0, "margin": 28.0, "shadow": false}
+		"water_lily": return {"mesh": mesh_water_lily, "cull": 175.0, "margin": 28.0, "shadow": false}
+		"glacier_crystal": return {"mesh": mesh_glacier_crystal, "cull": 185.0, "margin": 28.0, "shadow": false}
+		"frost_grass": return {"mesh": mesh_frost_grass, "cull": 155.0, "margin": 28.0, "shadow": false}
+		"snowdrops": return {"mesh": mesh_snowdrops, "cull": 150.0, "margin": 28.0, "shadow": false}
+		"desert_succulent": return {"mesh": mesh_desert_succulent, "cull": 160.0, "margin": 28.0, "shadow": false}
+		"savanna_thornbush": return {"mesh": mesh_savanna_thornbush, "cull": 175.0, "margin": 28.0, "shadow": false}
 	return {}
 
 func apply_vegetation_data(data: Dictionary, _biome_mgr: BiomeManagerClass = null) -> void:
@@ -1395,29 +1418,85 @@ func apply_vegetation_data(data: Dictionary, _biome_mgr: BiomeManagerClass = nul
 	_slot_meta = data.get("slot_meta", {}).duplicate(false)
 
 	var mm_dict: Dictionary = data.get("multimeshes", {})
+	var ref_remap: Dictionary = {} # key -> Array of [sub_key, local_idx]
 	for key in mm_dict.keys():
 		var xforms: Array = mm_dict[key]
 		if xforms.is_empty():
 			continue
-		var cfg = _get_mesh_config(key)
-		if cfg.get("mesh"):
+		var cfg: Dictionary = _get_mesh_config(key)
+		var mesh_res: Mesh = cfg.get("mesh", null)
+		if mesh_res == null:
+			continue
+		var cull_d: float = float(cfg.get("cull", 455.0))
+		var margin_d: float = float(cfg.get("margin", 35.0))
+		var cast_sh: bool = bool(cfg.get("shadow", false))
+
+		# Split ONLY short-range fading clutter (<= 200m) into 2x2 quadrants so fading stays local;
+		# horizon-matched props (455-465m >= vegetation_distance 440m) stay 1 MultiMesh/chunk to cut Iris Xe draw calls.
+		if xforms.size() >= 4 and cull_d <= 200.0:
+			var sum_p := Vector3.ZERO
+			for xf in xforms:
+				sum_p += (xf as Transform3D).origin
+			var center_p: Vector3 = sum_p / float(xforms.size())
+			var c_up: Vector3 = center_p.normalized() if center_p.length_squared() > 1.0 else Vector3.UP
+			var arb: Vector3 = Vector3.FORWARD if absf(c_up.z) < 0.9 else Vector3.RIGHT
+			var ax1: Vector3 = arb.slide(c_up).normalized()
+			var ax2: Vector3 = c_up.cross(ax1).normalized()
+
+			var buckets: Array = [[], [], [], []]
+			var key_map: Array = []
+			key_map.resize(xforms.size())
+			for i in range(xforms.size()):
+				var xf: Transform3D = xforms[i]
+				var rel: Vector3 = xf.origin - center_p
+				var q: int = (1 if rel.dot(ax1) >= 0.0 else 0) + (2 if rel.dot(ax2) >= 0.0 else 0)
+				var b_arr: Array = buckets[q]
+				var local_idx: int = b_arr.size()
+				b_arr.append(xf)
+				key_map[i] = ["%s#q%d" % [key, q], local_idx]
+			for q in range(4):
+				var b_arr: Array = buckets[q]
+				if b_arr.is_empty():
+					continue
+				var typed_q: Array[Transform3D] = []
+				for qxf in b_arr:
+					typed_q.append(qxf)
+				var sub_key: String = "%s#q%d" % [key, q]
+				var mmi := _build_multimesh(mesh_res, typed_q, cull_d, cast_sh, margin_d)
+				if mmi:
+					multimeshes_by_key[sub_key] = mmi
+			ref_remap[key] = key_map
+		else:
 			var typed_xforms: Array[Transform3D] = []
 			for xf in xforms:
 				typed_xforms.append(xf)
-			var mmi := _build_multimesh(cfg["mesh"], typed_xforms, cfg["cull"], cfg["shadow"])
+			var mmi := _build_multimesh(mesh_res, typed_xforms, cull_d, cast_sh, margin_d)
 			if mmi:
 				multimeshes_by_key[key] = mmi
 
+	if not ref_remap.is_empty():
+		for s_idx in _slot_meta.keys():
+			var info: Dictionary = _slot_meta[s_idx]
+			var refs: Array = info.get("refs", [])
+			for ri in range(refs.size()):
+				var r_pair: Array = refs[ri]
+				var rk: String = str(r_pair[0])
+				if ref_remap.has(rk):
+					var ridx: int = int(r_pair[1])
+					var rmap: Array = ref_remap[rk]
+					if ridx >= 0 and ridx < rmap.size():
+						refs[ri] = rmap[ridx]
+
 	var raw_grass_xforms: Array = data.get("grass_transforms", [])
 	var raw_grass_colors: Array = data.get("grass_colors", [])
-	if not raw_grass_xforms.is_empty():
+	if enable_legacy_grass_tufts and not raw_grass_xforms.is_empty():
 		var typed_gxforms: Array[Transform3D] = []
 		for gx in raw_grass_xforms:
 			typed_gxforms.append(gx)
 		var typed_gcolors: Array[Color] = []
 		for gc in raw_grass_colors:
 			typed_gcolors.append(gc)
-		grass_mmi = _build_multimesh_with_colors(mesh_grass_clump, typed_gxforms, typed_gcolors, 95.0)
+		grass_mmi = _build_multimesh_with_colors(mesh_grass_clump, typed_gxforms, typed_gcolors, 72.0)
 
 static func _get_landmark_trimesh_specs(path: String, root_inst: Node3D) -> Array:
 	if _landmark_shape_cache.has(path):
@@ -1490,7 +1569,7 @@ func _instantiate_landmark(lmark_data: Dictionary) -> void:
 	add_child(l_body)
 	landmark_instances.append(l_body)
 
-func _build_multimesh(mesh: Mesh, transforms: Array[Transform3D], cull_distance: float = 250.0, cast_shadows: bool = true) -> MultiMeshInstance3D:
+func _build_multimesh(mesh: Mesh, transforms: Array[Transform3D], cull_distance: float = 455.0, cast_shadows: bool = true, margin_distance: float = 35.0) -> MultiMeshInstance3D:
 	if not mesh or transforms.is_empty():
 		return null
 
@@ -1506,7 +1585,7 @@ func _build_multimesh(mesh: Mesh, transforms: Array[Transform3D], cull_distance:
 	mmi.multimesh = mm
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mmi.visibility_range_end = cull_distance
-	mmi.visibility_range_end_margin = 12.0
+	mmi.visibility_range_end_margin = margin_distance
 	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	mmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(mmi)

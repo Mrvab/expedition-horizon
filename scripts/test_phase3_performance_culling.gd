@@ -100,16 +100,15 @@ func _run_verification() -> void:
 				_check(cull_margin >= 8.0, "MultiMeshInstance3D must have smooth transition margin >= 8m")
 				_check(fade_mode == GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF, "Fade mode must be VISIBILITY_RANGE_FADE_SELF")
 
-				# Tier validation
-				if cull_dist <= 115.0:
-					# Small flora, bushes, ferns, grass, crystals: shadows off
+				# Tier validation:
+				# Small ground flora (<= 190m) and medium boulders/cacti (== 455m) disable directional shadows
+				# so Iris Xe hits 60 FPS with zero popping; Tier-1 trees/cliffs/seracs/ruins (465m) keep shadows ON.
+				if cull_dist <= 190.0:
 					_check(shadow_setting == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "Tier 3 flora must have shadows disabled")
-				elif cull_dist <= 220.0:
-					# Rocks, camp decor, ruins
-					pass
+				elif cull_dist <= 456.0:
+					_check(shadow_setting == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "Tier 2 boulders/cacti at 455m must disable shadows for 60 FPS Iris Xe")
 				else:
-					# Large trees & ice spires (270m - 320m)
-					_check(shadow_setting == GeometryInstance3D.SHADOW_CASTING_SETTING_ON, "Tier 1 trees must cast shadows")
+					_check(shadow_setting == GeometryInstance3D.SHADOW_CASTING_SETTING_ON, "Tier 1 trees/cliffs/seracs must cast shadows")
 			else:
 				# Non-multimesh loose props are only allowed for hero landmarks; check no loose scatter props exist
 				if child.name == "VegetationColliders" or child.name == "LandmarkCollider":

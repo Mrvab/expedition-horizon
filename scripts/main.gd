@@ -22,6 +22,7 @@ const ExpeditionMapClass = preload("res://scripts/ui/expedition_map.gd")
 const PerformanceMonitorClass = preload("res://scripts/systems/performance_monitor.gd")
 const VegetationSpawnerClass = preload("res://scripts/world/vegetation_spawner.gd")
 const TerrainChunkClass = preload("res://scripts/world/terrain_chunk.gd")
+const LushGrassSystemClass = preload("res://scripts/world/lush_grass_system.gd")
 const SettlementManagerClass = preload("res://scripts/world/settlement_manager.gd")
 const EnterableBuildingClass = preload("res://scripts/world/enterable_building.gd")
 const DestructibleBuildingClass = preload("res://scripts/world/destructible_building.gd")
@@ -29,6 +30,11 @@ const BaseBuildManagerClass = preload("res://scripts/world/base_build_manager.gd
 const BuildableModuleClass = preload("res://scripts/world/buildable_module.gd")
 const DestructionFXPoolClass = preload("res://scripts/systems/destruction_fx_pool.gd")
 const DestructionNoiseAtlasClass = preload("res://scripts/systems/destruction_noise_atlas.gd")
+const EcosystemSimulatorClass = preload("res://scripts/ecosystem/ecosystem_simulator.gd")
+const EcosystemPersistenceClass = preload("res://scripts/ecosystem/ecosystem_persistence.gd")
+const EcosystemProxyRendererClass = preload("res://scripts/ecosystem/ecosystem_proxy_renderer.gd")
+const EcosystemHydratorClass = preload("res://scripts/ecosystem/ecosystem_hydrator.gd")
+const WildlifeManagerClass = preload("res://scripts/wildlife/wildlife_manager.gd")
 
 const PLAYER_SCENE: PackedScene = preload("res://scenes/player/player_character.tscn")
 const VEHICLE_ENTER_DISTANCE: float = 4.8
@@ -57,6 +63,11 @@ var hud: GameHUDClass
 var expedition_map: ExpeditionMapClass
 var perf_monitor: PerformanceMonitorClass
 var destruction_fx_pool: DestructionFXPoolClass
+var ecosystem_sim: EcosystemSimulatorClass
+var ecosystem_persistence: EcosystemPersistenceClass
+var ecosystem_proxy_renderer: EcosystemProxyRendererClass
+var ecosystem_hydrator: EcosystemHydratorClass
+var wildlife_manager: WildlifeManagerClass
 var _foot_hud_accum: float = 0.2
 var _last_foot_check_pos: Vector3 = Vector3.ZERO
 var _last_hud_on_foot: int = -1
@@ -68,6 +79,7 @@ func _ready() -> void:
 	SettlementManagerClass.preload_assets()
 	ZombieManagerClass.preload_assets()
 	NPCManagerClass.preload_assets()
+	WildlifeManagerClass.preload_assets()
 	_setup_subsystems()
 	var spawn_pos: Vector3 = world_streamer.biome_manager.get_scenic_start_location()
 	var spawn_rot: Basis = world_streamer.biome_manager.get_scenic_start_rotation()
@@ -88,7 +100,8 @@ func _prewarm_shaders() -> void:
 	var mats: Array[Material] = [
 		TerrainChunkClass._get_material(),
 		TerrainChunkClass._get_water_material(),
-		VegetationSpawnerClass.get_grass_material()
+		VegetationSpawnerClass.get_grass_material(),
+		LushGrassSystemClass.get_prewarm_material()
 	]
 
 	for mat in mats:
@@ -154,6 +167,8 @@ func _setup_subsystems() -> void:
 	add_child(world_streamer)
 	if not _is_script_test_runner():
 		world_streamer.load_persisted_world("user://planet_save")
+		if day_night and world_streamer.destruction_manager:
+			day_night.set_world_day(world_streamer.destruction_manager.get_world_day())
 
 	# 4. Procedural Audio Manager
 	audio_manager = AudioManagerClass.new()
@@ -175,10 +190,38 @@ func _setup_subsystems() -> void:
 	expedition_map.name = "ExpeditionMap"
 	add_child(expedition_map)
 
-	# 8. Real-Time Performance Diagnostic Telemetry
+	# 8. Real-Time Performance Diagnostic Telemetry & 60 FPS Governor
 	perf_monitor = PerformanceMonitorClass.new()
 	perf_monitor.name = "PerformanceMonitor"
 	add_child(perf_monitor)
+	perf_monitor.set_day_night_ref(day_night)
+
+	# 8b. Tier-0 Autonomous Planetary Ecosystem Simulator & ZSTD Persistence
+	ecosystem_sim = EcosystemSimulatorClass.new(world_streamer.biome_manager, world_streamer.biome_manager.world_seed)
+	var persist_eco: bool = not _is_script_test_runner()
+	ecosystem_persistence = EcosystemPersistenceClass.new("user://planet_save", persist_eco)
+	var loaded_eco: bool = false
+	if persist_eco:
+		loaded_eco = ecosystem_persistence.load_into(ecosystem_sim, world_streamer.biome_manager.world_seed)
+	if not loaded_eco:
+		ecosystem_sim.initialize_for_seed(world_streamer.biome_manager, world_streamer.biome_manager.world_seed)
+	world_streamer.ecosystem_sim_ref = ecosystem_sim
+	world_streamer.ecosystem_persistence_ref = ecosystem_persistence
+	weather_system.set_ecosystem_refs(ecosystem_sim, world_streamer.biome_manager, perf_monitor)
+	expedition_map.set_ecosystem_sim(ecosystem_sim)
+
+	# 8c. Tier-1 Zero-Skeleton Ecosystem Proxy Renderer & Wildlife Manager
+	ecosystem_proxy_renderer = EcosystemProxyRendererClass.new()
+	ecosystem_proxy_renderer.name = "EcosystemProxyRenderer"
+	add_child(ecosystem_proxy_renderer)
+
+	wildlife_manager = WildlifeManagerClass.new()
+	wildlife_manager.name = "WildlifeManager"
+	add_child(wildlife_manager)
+
+	ecosystem_hydrator = EcosystemHydratorClass.new()
+	ecosystem_hydrator.name = "EcosystemHydrator"
+	add_child(ecosystem_hydrator)
 
 	destruction_fx_pool = DestructionFXPoolClass.new()
 	destruction_fx_pool.name = "DestructionFXPool"
@@ -211,6 +254,16 @@ func _setup_subsystems() -> void:
 
 	if zombie_manager and zombie_manager.has_method("set_world_streamer"):
 		zombie_manager.set_world_streamer(world_streamer)
+	if npc_manager and npc_manager.has_method("set_world_streamer"):
+		npc_manager.set_world_streamer(world_streamer)
+	if zombie_manager and zombie_manager.has_method("set_ecosystem_refs"):
+		zombie_manager.set_ecosystem_refs(ecosystem_sim, wildlife_manager, perf_monitor, weather_system, true)
+	if npc_manager and npc_manager.has_method("set_ecosystem_refs"):
+		npc_manager.set_ecosystem_refs(ecosystem_sim, wildlife_manager, perf_monitor, true)
+	if weapon_fx and weapon_fx.has_method("set_ecosystem_refs"):
+		weapon_fx.set_ecosystem_refs(ecosystem_sim, wildlife_manager)
+	if hud and hud.has_method("set_ecosystem_telemetry_refs"):
+		hud.set_ecosystem_telemetry_refs(ecosystem_sim, ecosystem_hydrator, ecosystem_proxy_renderer, perf_monitor, weather_system)
 
 	# 10b. Base-Building, Fortification & Living Safe-House Manager
 	base_build_manager = BaseBuildManagerClass.new()
@@ -296,6 +349,10 @@ func _spawn_vehicle(index: int, pos: Vector3, preserved_vel: Vector3 = Vector3.Z
 	active_vehicle.set_biome_manager(world_streamer.biome_manager)
 	if active_vehicle.has_method("set_world_streamer"):
 		active_vehicle.set_world_streamer(world_streamer)
+	if world_streamer and world_streamer.has_method("stamp_grass_spawn_clear"):
+		var vf: Vector3 = (-active_vehicle.global_transform.basis.z).normalized()
+		var vr: Vector3 = active_vehicle.global_transform.basis.x.normalized()
+		world_streamer.stamp_grass_spawn_clear(active_vehicle.global_position, 1.05, 2.45, vf, vr)
 	if active_vehicle.has_method("reset_tire_track_history"):
 		active_vehicle.reset_tire_track_history()
 	if active_vehicle.input_handler:
@@ -307,6 +364,8 @@ func _spawn_vehicle(index: int, pos: Vector3, preserved_vel: Vector3 = Vector3.Z
 		zombie_manager.set_active_vehicle(active_vehicle)
 	if npc_manager:
 		npc_manager.set_active_vehicle(active_vehicle)
+	if wildlife_manager:
+		wildlife_manager.set_active_vehicle(active_vehicle)
 
 	if audio_manager:
 		var prof: String = ENGINE_PROFILES[current_vehicle_index] if current_vehicle_index < ENGINE_PROFILES.size() else "firebird"
@@ -377,6 +436,17 @@ func _spawn_player_character(veh_pos: Vector3, veh_rot: Basis) -> void:
 			hud,
 			vehicle_camera
 		)
+	if wildlife_manager:
+		wildlife_manager.set_context(
+			world_streamer.biome_manager,
+			ecosystem_sim,
+			player_character,
+			active_vehicle,
+			zombie_manager,
+			npc_manager,
+			perf_monitor,
+			weather_system
+		)
 	player_character.health_changed.connect(func(hp: float, max_hp: float):
 		if hud:
 			hud.update_health(hp, max_hp)
@@ -424,6 +494,8 @@ func _bind_subsystems_to_target(focus_target: Node3D) -> void:
 		return
 
 	world_streamer.set_target(focus_target)
+	if world_streamer.has_method("set_runtime_refs"):
+		world_streamer.set_runtime_refs(day_night, weather_system, perf_monitor, player_character, active_vehicle)
 	vehicle_camera.set_biome_manager(world_streamer.biome_manager)
 	vehicle_camera.set_target(focus_target)
 	if perf_monitor:
@@ -432,6 +504,10 @@ func _bind_subsystems_to_target(focus_target: Node3D) -> void:
 	weather_system.set_targets(day_night, focus_target)
 	day_night.set_target_vehicle(focus_target)
 	expedition_map.set_context(focus_target, world_streamer.biome_manager)
+	if ecosystem_proxy_renderer:
+		ecosystem_proxy_renderer.set_refs(ecosystem_sim, world_streamer.biome_manager, perf_monitor, focus_target)
+	if ecosystem_hydrator:
+		ecosystem_hydrator.set_refs(ecosystem_sim, world_streamer.biome_manager, perf_monitor, zombie_manager, npc_manager, wildlife_manager, focus_target)
 
 func _set_control_mode(on_foot: bool) -> void:
 	is_on_foot = on_foot
@@ -623,6 +699,12 @@ func regenerate_new_planet_seed() -> void:
 		zombie_manager.clear_all_zombies()
 	if npc_manager and npc_manager.has_method("clear_all"):
 		npc_manager.clear_all()
+	if wildlife_manager:
+		wildlife_manager.clear_all()
+	if ecosystem_hydrator:
+		ecosystem_hydrator.clear_all()
+	if ecosystem_proxy_renderer:
+		ecosystem_proxy_renderer.clear_all()
 	if base_build_manager:
 		base_build_manager.clear_all()
 		base_build_manager.reset_starter_resources()
@@ -630,6 +712,10 @@ func regenerate_new_planet_seed() -> void:
 		expedition_map.set_safehouse_marker(Vector3.ZERO)
 
 	world_streamer.reset_world_for_new_seed(new_seed)
+	if ecosystem_sim:
+		ecosystem_sim.initialize_for_seed(world_streamer.biome_manager, new_seed)
+	if ecosystem_persistence:
+		ecosystem_persistence.save_sync(ecosystem_sim)
 
 	var new_pos: Vector3 = world_streamer.biome_manager.get_scenic_start_location()
 	var new_rot: Basis = world_streamer.biome_manager.get_scenic_start_rotation()
@@ -689,11 +775,22 @@ func _reground_entities_after_regen() -> void:
 		zombie_manager.reground_all_zombies()
 	if npc_manager and npc_manager.has_method("clear_all"):
 		npc_manager.clear_all()
+	if wildlife_manager:
+		wildlife_manager.clear_all()
+	if ecosystem_hydrator:
+		ecosystem_hydrator.clear_all()
+	if ecosystem_sim:
+		ecosystem_sim.initialize_for_seed(world_streamer.biome_manager, world_streamer.biome_manager.world_seed)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_EXIT_TREE:
 		if world_streamer and world_streamer.destruction_manager and world_streamer.destruction_manager.persistence_enabled:
+			world_streamer.destruction_manager.set_world_day(world_streamer.get_current_world_day())
 			world_streamer.destruction_manager.flush_all_dirty()
+		if world_streamer and world_streamer.grass_trail_manager and world_streamer.grass_trail_manager.persistence_enabled:
+			world_streamer.grass_trail_manager.flush_all_dirty()
+		if ecosystem_persistence and ecosystem_sim:
+			ecosystem_persistence.save_sync(ecosystem_sim)
 
 func _switch_next_vehicle() -> void:
 	if not active_vehicle or not is_instance_valid(active_vehicle):
@@ -715,6 +812,13 @@ func _switch_next_vehicle() -> void:
 func _process(delta: float) -> void:
 	if not active_vehicle or not is_instance_valid(active_vehicle):
 		return
+
+	# Advance autonomous Tier-0 planetary ecosystem under strict Governor microsecond cap
+	if ecosystem_sim != null:
+		var eco_budget: int = perf_monitor.get_sim_budget_usec() if (perf_monitor and perf_monitor.has_method("get_sim_budget_usec")) else 250
+		var w_day: float = day_night.get_world_day() if (day_night and day_night.has_method("get_world_day")) else 0.0
+		var t_tod: float = float(day_night.time_of_day) if (day_night and "time_of_day" in day_night) else 9.5
+		ecosystem_sim.step(delta, w_day, t_tod, eco_budget)
 
 	if is_on_foot and player_character and is_instance_valid(player_character):
 		audio_manager.update_vehicle_audio(
@@ -824,7 +928,12 @@ func _process(delta: float) -> void:
 	hud.set_photo_mode(is_photo)
 
 func _on_biome_changed(biome_name: String, weights: Dictionary) -> void:
-	hud.show_biome_notification(biome_name, weights)
+	var df: float = 0.0
+	if world_streamer and world_streamer.biome_manager and world_streamer.biome_manager.has_method("get_desert_factor_3d"):
+		var focus: Node3D = player_character if (is_on_foot and player_character and is_instance_valid(player_character)) else active_vehicle
+		if focus and is_instance_valid(focus):
+			df = float(world_streamer.biome_manager.get_desert_factor_3d(focus.global_position.normalized()))
+	hud.show_biome_notification(biome_name, weights, df)
 	day_night.set_biome_weights(weights)
 
 func _on_time_changed(hours: float, time_str: String) -> void:
@@ -856,3 +965,4 @@ func _exit_tree() -> void:
 	preload("res://scripts/enemies/zombie_character.gd").release_cached_resources()
 	preload("res://scripts/npcs/npc_character.gd").release_cached_resources()
 	preload("res://scripts/world/settlement_layout.gd").release_cached_resources()
+	WildlifeManagerClass.release_cached_resources()

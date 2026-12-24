@@ -91,6 +91,42 @@ var _last_prompt_vis: int = -1
 var _last_shelter_key: String = "__init__"
 var _last_build_hud_key: String = "__init__"
 
+# 7. Optional F3 Ecosystem & 60 FPS Governor Telemetry Strip (hidden by default -> 0 cost)
+var eco_telemetry_panel: PanelContainer = null
+var eco_telemetry_label: Label = null
+var _eco_telemetry_open: bool = false
+var _eco_telemetry_accum: float = 0.0
+var _eco_sim_ref: RefCounted = null
+var _eco_hydrator_ref: Node = null
+var _eco_proxy_ref: Node = null
+var _eco_perf_ref: Node = null
+var _eco_weather_ref: Node = null
+
+func set_ecosystem_telemetry_refs(eco_sim: RefCounted, hyd: Node, prox: Node, pm: Node, wx: Node) -> void:
+	_eco_sim_ref = eco_sim
+	_eco_hydrator_ref = hyd
+	_eco_proxy_ref = prox
+	_eco_perf_ref = pm
+	_eco_weather_ref = wx
+	if eco_telemetry_panel == null and root_control != null:
+		_create_eco_telemetry_panel()
+
+func _create_eco_telemetry_panel() -> void:
+	eco_telemetry_panel = PanelContainer.new()
+	eco_telemetry_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	eco_telemetry_panel.offset_left = -360
+	eco_telemetry_panel.offset_right = -16
+	eco_telemetry_panel.offset_top = 14
+	eco_telemetry_panel.offset_bottom = 86
+	_apply_glass_style(eco_telemetry_panel, Color(0.03, 0.06, 0.10, 0.88), Color(0.28, 0.90, 0.72, 0.65))
+	eco_telemetry_panel.visible = false
+	root_control.add_child(eco_telemetry_panel)
+
+	eco_telemetry_label = Label.new()
+	eco_telemetry_label.add_theme_font_size_override("font_size", 10)
+	eco_telemetry_label.add_theme_color_override("font_color", Color(0.76, 0.98, 0.88))
+	eco_telemetry_panel.add_child(eco_telemetry_label)
+
 class ReticleOverlay:
 	extends Control
 	var show_crosshair: bool = false
@@ -697,16 +733,22 @@ func show_weather_notification(weather_name: String) -> void:
 	if weather_label:
 		weather_label.text = "⛅ %s [Y]" % weather_name.to_upper()
 
-func show_biome_notification(biome_name: String, weights: Dictionary) -> void:
-	biome_label.text = biome_name.to_upper()
+func show_biome_notification(biome_name: String, weights: Dictionary, desert_factor: float = 0.0) -> void:
 	var desc: String = ""
 	if weights.get("jungle", 0.0) > 0.35:
+		biome_label.text = biome_name.to_upper()
 		desc = "Dense jungle canopy · Tropical palm groves · Rolling valleys"
 	elif weights.get("mountain", 0.0) > 0.35:
+		biome_label.text = biome_name.to_upper()
 		desc = "Granite crags · Alpine conifers · Highland peaks"
 	elif weights.get("glacier", 0.0) > 0.35:
-		desc = "Permafrost ice fields · Crystal spires · Aurora skies"
+		biome_label.text = biome_name.to_upper()
+		desc = "Permafrost ice fields · Glacial seracs · Aurora skies"
+	elif desert_factor >= 0.55:
+		biome_label.text = "SUNBAKED SAND DESERT"
+		desc = "Golden sand dunes · Sandstone badlands · Saguaro cacti"
 	else:
+		biome_label.text = biome_name.to_upper()
 		desc = "Amber grasslands · Golden savannas · Endless rolling plains"
 
 	biome_sub_label.text = desc
@@ -926,6 +968,38 @@ func _process(delta: float) -> void:
 			var tw_r: Tween = create_tween()
 			tw_r.tween_property(radio_banner, "modulate:a", 0.0, 0.8)
 			tw_r.finished.connect(func(): radio_banner.visible = false)
+
+	if Input.is_action_just_pressed("telemetry_toggle"):
+		_eco_telemetry_open = not _eco_telemetry_open
+		if eco_telemetry_panel:
+			eco_telemetry_panel.visible = _eco_telemetry_open
+			_eco_telemetry_accum = 1.0
+	if _eco_telemetry_open and eco_telemetry_panel and eco_telemetry_label:
+		_eco_telemetry_accum += delta
+		if _eco_telemetry_accum >= 0.25:
+			_eco_telemetry_accum = 0.0
+			var fps_v: float = Performance.get_monitor(Performance.TIME_FPS)
+			var avg_ms: float = float(_eco_perf_ref.get_rolling_avg_ms()) if (_eco_perf_ref and _eco_perf_ref.has_method("get_rolling_avg_ms")) else 0.0
+			var p95_ms: float = float(_eco_perf_ref.get_rolling_p95_ms()) if (_eco_perf_ref and _eco_perf_ref.has_method("get_rolling_p95_ms")) else 0.0
+			var tier_s: String = str(_eco_perf_ref.get_budget_tier_name()) if (_eco_perf_ref and _eco_perf_ref.has_method("get_budget_tier_name")) else "?"
+			var s3d: float = float(_eco_perf_ref.get_target_scale_3d()) if (_eco_perf_ref and _eco_perf_ref.has_method("get_target_scale_3d")) else 1.0
+			var cap_tot: int = int(_eco_perf_ref.get_max_total_actors()) if (_eco_perf_ref and _eco_perf_ref.has_method("get_max_total_actors")) else 0
+			var sum_d: Dictionary = _eco_sim_ref.get_stats_summary() if _eco_sim_ref else {}
+			var act_d: Dictionary = _eco_hydrator_ref.get_actor_counts() if (_eco_hydrator_ref and _eco_hydrator_ref.has_method("get_actor_counts")) else {}
+			var prx_d: Dictionary = _eco_proxy_ref.get_visible_proxy_counts() if (_eco_proxy_ref and _eco_proxy_ref.has_method("get_visible_proxy_counts")) else {}
+			var r_int: float = float(_eco_weather_ref.get_local_rain_intensity()) if (_eco_weather_ref and _eco_weather_ref.has_method("get_local_rain_intensity")) else 0.0
+			var s_int: float = float(_eco_weather_ref.get_local_snow_intensity()) if (_eco_weather_ref and _eco_weather_ref.has_method("get_local_snow_intensity")) else 0.0
+			eco_telemetry_label.text = (
+				"60FPS GOV | %.0f FPS | avg %.1fms p95 %.1fms | %s (%.2fx)\n"
+				+ "TIER-0    | Z:%d W:%d B:%d R:%d C:%d | Sim: %dus\n"
+				+ "ACTORS    | %d/%d (Z:%d N:%d A:%d) | Proxy: %d+%db | R:%.2f S:%.2f"
+			) % [
+				fps_v, avg_ms, p95_ms, tier_s, s3d,
+				int(sum_d.get("zombies", 0)), int(sum_d.get("wildlife", 0)), int(sum_d.get("birds", 0)),
+				int(sum_d.get("raids", 0)), int(sum_d.get("convoys", 0)), int(sum_d.get("last_step_usec", 0)),
+				int(act_d.get("total", 0)), cap_tot, int(act_d.get("zombies", 0)), int(act_d.get("npcs", 0)), int(act_d.get("animals", 0)),
+				int(prx_d.get("ground", 0)), int(prx_d.get("birds", 0)), r_int, s_int
+			]
 
 func _get_cardinal(deg: float) -> String:
 	var idx: int = int(round(deg / 45.0)) % 8

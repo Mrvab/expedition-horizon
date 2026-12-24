@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://co36njacnhrt6"
-path="res://.godot/imported/camp_fire_pit_Image_2.png-b600d9df29d2b9c84406eb124b513e7a.ctex"
+path.s3tc="res://.godot/imported/camp_fire_pit_Image_2.png-b600d9df29d2b9c84406eb124b513e7a.s3tc.ctex"
+path.etc2="res://.godot/imported/camp_fire_pit_Image_2.png-b600d9df29d2b9c84406eb124b513e7a.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "492165606e538317f8f2c80270c24290"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/camps/camp_fire_pit_Image_2.png"
-dest_files=["res://.godot/imported/camp_fire_pit_Image_2.png-b600d9df29d2b9c84406eb124b513e7a.ctex"]
+dest_files=["res://.godot/imported/camp_fire_pit_Image_2.png-b600d9df29d2b9c84406eb124b513e7a.s3tc.ctex", "res://.godot/imported/camp_fire_pit_Image_2.png-b600d9df29d2b9c84406eb124b513e7a.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -39,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=0
+process/size_limit=512
 detect_3d/compress_to=1

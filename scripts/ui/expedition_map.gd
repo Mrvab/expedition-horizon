@@ -10,8 +10,10 @@ extends CanvasLayer
 @export var radar_range: float = 1800.0 # Maximum display radius in surface meters
 @export var exploration_reveal_radius: float = 250.0 # Meters around player to clear fog
 
+const EcoTypes = preload("res://scripts/ecosystem/ecosystem_types.gd")
 var target_vehicle: Node3D
 var biome_manager: RefCounted
+var ecosystem_sim: RefCounted = null
 
 var is_open: bool = false
 var explored_cells: Dictionary = {} # Vector2i (lat_deg, lon_deg) -> true
@@ -78,6 +80,11 @@ func set_context(vehicle: Node3D, biome_mgr: RefCounted) -> void:
 	target_vehicle = vehicle
 	biome_manager = biome_mgr
 	_init_landmarks()
+
+func set_ecosystem_sim(eco_sim: RefCounted) -> void:
+	ecosystem_sim = eco_sim
+	if is_open and map_viewport_rect:
+		map_viewport_rect.queue_redraw()
 
 func invalidate_topo_cache() -> void:
 	_last_topo_ms = -10000
@@ -343,7 +350,7 @@ func _get_vehicle_frame() -> Dictionary:
 	var v_right: Vector3 = v_fwd.cross(v_up).normalized()
 	return {"planet_r": planet_r, "pos": v_pos, "up": v_up, "fwd": v_fwd, "right": v_right}
 
-func _sample_topo_biome_color(h: float, rf: float, w: Dictionary, water_level: float) -> Color:
+func _sample_topo_biome_color(h: float, rf: float, w: Dictionary, water_level: float, moist_v: float = 0.0) -> Color:
 	if h < water_level:
 		var depth: float = water_level - h
 		if depth < 1.3:
@@ -352,7 +359,9 @@ func _sample_topo_biome_color(h: float, rf: float, w: Dictionary, water_level: f
 		return Color(0.13, 0.42, 0.62).lerp(Color(0.04, 0.14, 0.28), d_t)
 
 	var c_jungle := Color(0.16, 0.45, 0.21)
-	var c_foot := Color(0.69, 0.46, 0.24)
+	var d_arid: float = clampf((-moist_v - 0.06) / 0.28, 0.0, 1.0)
+	d_arid = d_arid * d_arid * (3.0 - 2.0 * d_arid) * (1.0 - clampf((rf - 0.12) / 0.35, 0.0, 1.0))
+	var c_foot := Color(0.32, 0.55, 0.22).lerp(Color(0.84, 0.70, 0.44), d_arid)
 	var c_mtn := Color(0.41, 0.43, 0.48)
 	var c_glacier := Color(0.75, 0.87, 0.96)
 
@@ -425,18 +434,21 @@ func _refresh_topo_texture(force: bool = false) -> void:
 			var h: float
 			var rf: float
 			var w: Dictionary
+			var moist_v: float = 0.0
 			if has_fast_sample:
 				var sv: Dictionary = biome_manager.sample_base_vertex_3d(sample_dir)
 				var base_h: float = float(sv["base_height"])
 				h = dm.apply_height_deformation(sample_dir, base_h) if has_any_def else base_h
 				rf = float(sv["river_factor"])
+				moist_v = float(sv["moisture"])
 				w = sv["weights"]
 			else:
 				h = biome_manager.get_height_3d(sample_dir)
 				rf = biome_manager.get_river_factor_3d(sample_dir) if has_river else 0.0
+				moist_v = biome_manager.get_moisture_3d(sample_dir) if biome_manager.has_method("get_moisture_3d") else 0.0
 				w = biome_manager.get_biome_weights_3d(sample_dir, h)
 			_topo_heights[idx] = h
-			_topo_colors[idx] = _sample_topo_biome_color(h, rf, w, water_level)
+			_topo_colors[idx] = _sample_topo_biome_color(h, rf, w, water_level, moist_v)
 
 	for py in range(n):
 		var ny: float = ((float(py) + 0.5) / float(n)) * 2.0 - 1.0
@@ -691,6 +703,10 @@ func _on_draw_map() -> void:
 		map_viewport_rect.draw_polyline(PackedVector2Array([hp[0], hp[1], hp[2], hp[3], hp[4], hp[0]]), Color.WHITE, 1.5)
 		map_viewport_rect.draw_string(default_font, sh_pt + Vector2(10, 4), "HOME: " + safehouse_marker_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.45, 1.0, 0.70))
 
+	# Draw Live Satellite Ecosystem Layer (weather fronts, herds, hordes, raids, convoys, events)
+	if ecosystem_sim != null:
+		_draw_live_ecosystem_layer(center, radar_pixel_radius, planet_r, v_up, v_fwd, v_right, default_font, rect_size)
+
 	# Draw Player Chevron at Center
 	var tip: Vector2 = center + Vector2(0, -15.0)
 	var left: Vector2 = center + Vector2(-9.0, 10.0)
@@ -700,3 +716,111 @@ func _on_draw_map() -> void:
 	var poly: PackedVector2Array = [tip, right, indent, left]
 	map_viewport_rect.draw_colored_polygon(poly, Color(0.2, 0.95, 1.0))
 	map_viewport_rect.draw_polyline(poly, Color.WHITE, 1.5)
+
+func _project_dir_to_radar(p_dir: Vector3, v_up: Vector3, v_fwd: Vector3, v_right: Vector3, planet_r: float, center: Vector2, radar_px_r: float, clamp_edge: bool = false) -> Dictionary:
+	var dp: float = clampf(v_up.dot(p_dir), -1.0, 1.0)
+	var arc_d: float = planet_r * acos(dp)
+	if not clamp_edge and arc_d > radar_range * 1.05:
+		return {"visible": false}
+	var raw_p: Vector3 = p_dir - v_up * dp
+	var dx: float = 0.0
+	var dy: float = 0.0
+	if raw_p.length_squared() > 1e-6:
+		var u_p: Vector3 = raw_p.normalized()
+		dx = u_p.dot(v_right)
+		dy = -u_p.dot(v_fwd)
+	var frac: float = (arc_d / radar_range)
+	if clamp_edge:
+		frac = minf(frac, 0.96)
+	return {"visible": true, "pt": center + Vector2(dx, dy) * (frac * radar_px_r), "arc_d": arc_d}
+
+func _draw_live_ecosystem_layer(center: Vector2, radar_px_r: float, planet_r: float, v_up: Vector3, v_fwd: Vector3, v_right: Vector3, font: Font, rect_size: Vector2) -> void:
+	# 1. Moving regional weather fronts (translucent tint + drift arrow)
+	for wc in ecosystem_sim.weather_cells:
+		var ct: int = int(wc["type"])
+		if ct == EcoTypes.WeatherCellType.CLEAR:
+			continue
+		var pr: Dictionary = _project_dir_to_radar(wc["dir"], v_up, v_fwd, v_right, planet_r, center, radar_px_r, false)
+		if not bool(pr["visible"]):
+			continue
+		var wp: Vector2 = pr["pt"]
+		var wr_px: float = clampf((float(wc["radius_m"]) / radar_range) * radar_px_r, 12.0, radar_px_r * 0.55)
+		var fill_col := Color(0.24, 0.56, 0.96, 0.14)
+		var edge_col := Color(0.38, 0.72, 1.0, 0.42)
+		var wtag: String = "RAIN"
+		match ct:
+			EcoTypes.WeatherCellType.BLIZZARD:
+				fill_col = Color(0.84, 0.95, 1.0, 0.16)
+				edge_col = Color(0.88, 0.98, 1.0, 0.48)
+				wtag = "BLIZ"
+			EcoTypes.WeatherCellType.FOG_BANK:
+				fill_col = Color(0.72, 0.76, 0.80, 0.14)
+				edge_col = Color(0.80, 0.84, 0.88, 0.36)
+				wtag = "FOG"
+			EcoTypes.WeatherCellType.AURORA_BAND:
+				fill_col = Color(0.18, 0.92, 0.65, 0.12)
+				edge_col = Color(0.26, 1.0, 0.76, 0.40)
+				wtag = "AUR"
+		map_viewport_rect.draw_circle(wp, wr_px, fill_col)
+		map_viewport_rect.draw_arc(wp, wr_px, 0.0, TAU, 36, edge_col, 1.2)
+		var dvec: Vector3 = wc["drift_dir"]
+		var arrow_2d := Vector2(dvec.dot(v_right), -dvec.dot(v_fwd))
+		if arrow_2d.length_squared() > 0.01:
+			arrow_2d = arrow_2d.normalized() * minf(wr_px * 0.65, 22.0)
+			map_viewport_rect.draw_line(wp, wp + arrow_2d, edge_col, 1.5)
+		map_viewport_rect.draw_string(font, wp - Vector2(12, 0), wtag, HORIZONTAL_ALIGNMENT_CENTER, -1, 8, edge_col)
+
+	# 2. Live satellite groups (all hordes, herds, predators, bird flocks, raids, convoys)
+	for g in ecosystem_sim.groups.values():
+		var pr: Dictionary = _project_dir_to_radar(g["dir"], v_up, v_fwd, v_right, planet_r, center, radar_px_r, true)
+		if not bool(pr["visible"]):
+			continue
+		var pt: Vector2 = pr["pt"]
+		var fac: int = int(g["faction"])
+		var cnt: int = ecosystem_sim.get_living_member_count(g)
+		if cnt <= 0:
+			continue
+		var col := Color.WHITE
+		var rad: float = 3.0
+		match fac:
+			EcoTypes.Faction.ZOMBIE:
+				col = Color(0.55, 0.98, 0.34, 0.92)
+				rad = 3.8
+			EcoTypes.Faction.WILDLIFE_HERBIVORE:
+				col = Color(0.92, 0.76, 0.46, 0.85)
+				rad = 2.6
+			EcoTypes.Faction.WILDLIFE_PREDATOR:
+				col = Color(1.0, 0.56, 0.24, 0.90)
+				rad = 3.0
+			EcoTypes.Faction.WILDLIFE_BIRD:
+				col = Color(0.76, 0.92, 1.0, 0.65)
+				rad = 2.0
+			EcoTypes.Faction.SETTLEMENT:
+				col = Color(0.32, 0.82, 1.0, 0.96)
+				rad = 3.8
+			EcoTypes.Faction.LOOTER:
+				col = Color(1.0, 0.26, 0.26, 0.96)
+				rad = 4.2
+		map_viewport_rect.draw_circle(pt, rad, col)
+		var vel: Vector3 = g.get("vel_dir", Vector3.ZERO)
+		var v2 := Vector2(vel.dot(v_right), -vel.dot(v_fwd))
+		if v2.length_squared() > 0.01:
+			map_viewport_rect.draw_line(pt, pt + v2.normalized() * (rad + 4.5), col, 1.2)
+
+	# 3. Compact live satellite event feed (left edge overlay)
+	var evs: Array = ecosystem_sim.recent_events
+	var show_n: int = mini(7, evs.size())
+	if show_n > 0:
+		var box_w: float = 228.0
+		var box_h: float = 24.0 + float(show_n) * 16.0
+		map_viewport_rect.draw_rect(Rect2(8, 8, box_w, box_h), Color(0.03, 0.05, 0.08, 0.78), true)
+		map_viewport_rect.draw_string(font, Vector2(14, 22), "LIVE SATELLITE FEED", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.36, 0.92, 1.0))
+		for i in range(show_n):
+			var ev: Dictionary = evs[evs.size() - 1 - i]
+			var sev: int = int(ev.get("severity", 0))
+			var ecol := Color(0.80, 0.90, 0.96) if sev == 0 else (Color(1.0, 0.82, 0.36) if sev == 1 else Color(1.0, 0.42, 0.38))
+			var txt: String = "%s %s" % [str(ev.get("time_str", "")), str(ev.get("text", "")).substr(0, 31)]
+			map_viewport_rect.draw_string(font, Vector2(14, 38.0 + float(i) * 16.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, ecol)
+	# Compact faction legend bottom-right inside canvas
+	var ly: float = rect_size.y - 12.0
+	map_viewport_rect.draw_string(font, Vector2(rect_size.x - 290, ly), "Z:Green  Herds:Tan  Pred:Org  Raid:Red  Convoy:Cyan", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.78, 0.88, 0.94, 0.88))

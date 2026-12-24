@@ -26,6 +26,11 @@ var weapon_fx_ref: Node = null
 var audio_manager: Node = null
 var hud: Node = null
 var vehicle_camera: Node = null
+var world_streamer_ref: Node = null
+var ecosystem_sim: RefCounted = null
+var wildlife_manager: Node = null
+var perf_monitor: Node = null
+var autonomous_mode: bool = false
 var is_on_foot: bool = true
 
 var npcs: Array[NPCCharacterClass] = []
@@ -34,6 +39,7 @@ var _populated_clusters: Dictionary = {} # cluster_id -> true
 var _populated_camps: Dictionary = {} # camp_id -> true
 var _cleared_camp_respawn_timers: Dictionary = {} # camp_id -> float cooldown
 var _dash_hit_cooldowns: Dictionary = {}
+var _last_grass_pos: Dictionary = {} # instance_id -> Vector3
 var _reconcile_timer: float = 0.25
 var _shot_provoke_cooldown: float = 0.0
 var _npc_pool: Array[NPCCharacterClass] = []
@@ -84,10 +90,22 @@ func _wire_npc_refs(npc: NPCCharacterClass) -> void:
 	npc.set_biome_manager(biome_manager)
 	npc.npc_mgr_ref = self
 	npc.zombie_mgr_ref = zombie_manager
+	npc.wildlife_mgr_ref = wildlife_manager
+	npc.perf_monitor_ref = perf_monitor
 	npc.player_ref = player_character
 	npc.vehicle_ref = active_vehicle
 	npc.weapon_fx_ref = weapon_fx_ref
 	npc.audio_mgr_ref = audio_manager
+
+func set_ecosystem_refs(eco_sim: RefCounted, wm: Node, pm: Node, enable_autonomous: bool = true) -> void:
+	ecosystem_sim = eco_sim
+	wildlife_manager = wm
+	perf_monitor = pm
+	autonomous_mode = enable_autonomous
+	for npc in npcs:
+		if is_instance_valid(npc):
+			npc.wildlife_mgr_ref = wm
+			npc.perf_monitor_ref = pm
 
 func set_active_vehicle(veh: Node3D) -> void:
 	active_vehicle = veh
@@ -100,6 +118,9 @@ func set_zombie_manager(zm: Node) -> void:
 	for npc in npcs:
 		if is_instance_valid(npc):
 			npc.zombie_mgr_ref = zm
+
+func set_world_streamer(ws: Node) -> void:
+	world_streamer_ref = ws
 
 func set_control_mode(on_foot: bool) -> void:
 	is_on_foot = on_foot
@@ -117,6 +138,7 @@ func _physics_process(delta: float) -> void:
 	_update_tolerance_recovery(delta)
 	_check_vehicle_impacts()
 	_check_player_dash_impacts()
+	_stamp_npc_grass_trails()
 
 	_reconcile_timer -= delta
 	if _reconcile_timer <= 0.0:
@@ -124,6 +146,29 @@ func _physics_process(delta: float) -> void:
 		reconcile_population(false)
 	if not _pending_npc_spawns.is_empty():
 		_process_pending_npc_spawns(1)
+
+func _stamp_npc_grass_trails() -> void:
+	if not world_streamer_ref or not is_instance_valid(world_streamer_ref) or not world_streamer_ref.has_method("stamp_grass_trail"):
+		return
+	for n in npcs:
+		if not is_instance_valid(n) or not n.is_alive():
+			continue
+		if not n.is_on_floor():
+			continue
+		var nid: int = n.get_instance_id()
+		var pos: Vector3 = n.global_position
+		if not _last_grass_pos.has(nid):
+			_last_grass_pos[nid] = pos
+			continue
+		var prev: Vector3 = _last_grass_pos[nid]
+		var d_sq: float = pos.distance_squared_to(prev)
+		if d_sq > 25.0:
+			_last_grass_pos[nid] = pos
+			continue
+		if d_sq < 0.55 * 0.55:
+			continue
+		world_streamer_ref.stamp_grass_trail(prev, pos, 0.32, 0.68, 0.08)
+		_last_grass_pos[nid] = pos
 
 func _prune_cooldowns(delta: float) -> void:
 	for k in _dash_hit_cooldowns.keys():
@@ -180,6 +225,7 @@ func reconcile_population(force_immediate: bool = false) -> void:
 				_populated_clusters.erase(npc.home_id)
 				_populated_camps.erase(npc.home_id)
 				_purge_pending_for_home(npc.home_id)
+			_last_grass_pos.erase(npc.get_instance_id())
 			_recycle_npc(npc)
 			npcs.remove_at(i)
 
@@ -218,8 +264,17 @@ func _populate_settlement(cluster_spec: Dictionary, force_immediate: bool = true
 	var cid: String = str(cluster_spec.get("id", ""))
 	var cname: String = str(cluster_spec.get("name", "Settlement"))
 	var is_city: bool = (str(cluster_spec.get("kind", "village")) == "city")
-	var neutral_cnt: int = 5 if is_city else 3
-	var helper_cnt: int = 4 if is_city else 2
+	var neutral_cnt: int = 8 if is_city else 5
+	var helper_cnt: int = 6 if is_city else 3
+	if autonomous_mode and ecosystem_sim and ecosystem_sim.settlements.has(cid):
+		var s_eco: Dictionary = ecosystem_sim.settlements[cid]
+		neutral_cnt = int(s_eco.get("citizens_alive", neutral_cnt))
+		helper_cnt = int(s_eco.get("guards_alive", helper_cnt))
+	if perf_monitor and is_instance_valid(perf_monitor) and perf_monitor.has_method("get_max_npcs"):
+		var cap_n: int = int(perf_monitor.get_max_npcs())
+		if neutral_cnt + helper_cnt > cap_n:
+			helper_cnt = mini(helper_cnt, maxi(1, cap_n / 2))
+			neutral_cnt = maxi(0, cap_n - helper_cnt)
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(cluster_spec.get("seed", cid.hash())) ^ 48271
@@ -343,7 +398,12 @@ func _populate_looter_camp(camp_entry: Dictionary, force_immediate: bool = true)
 		WeaponCatalogClass.WeaponId.PISTOL_M1911,
 		WeaponCatalogClass.WeaponId.RIFLE_AK74,
 	]
-	for li in range(4):
+	var looter_target_cnt: int = 5
+	if autonomous_mode and ecosystem_sim and ecosystem_sim.looter_camps.has(camp_id):
+		looter_target_cnt = int(ecosystem_sim.looter_camps[camp_id].get("members_alive", 5))
+	if perf_monitor and is_instance_valid(perf_monitor) and perf_monitor.has_method("get_max_npcs"):
+		looter_target_cnt = mini(looter_target_cnt, int(perf_monitor.get_max_npcs()))
+	for li in range(looter_target_cnt):
 		var sp_pos: Vector3 = typed_patrol[li % typed_patrol.size()]
 		var offset: Vector3 = (camp_entry["spec"]["right_vec"] as Vector3) * rng.randf_range(-1.4, 1.4) + (camp_entry["spec"]["fwd_vec"] as Vector3) * rng.randf_range(-1.4, 1.4)
 		var p_up: Vector3 = sp_pos.normalized()
@@ -474,12 +534,65 @@ func spawn_npc(
 	npcs.append(npc)
 	return npc
 
+func spawn_hydrated_party_member(
+	p_group_id: int,
+	p_member_id: int,
+	p_type_idx: int,
+	p_weapon_id: int,
+	p_hp: float,
+	world_pos: Vector3,
+	p_home_id: String,
+	p_home_name: String,
+	p_eco_target_dir: Vector3 = Vector3.ZERO
+) -> NPCCharacterClass:
+	var t_enum: NPCCharacterClass.NPCType = clampi(p_type_idx, 0, 2) as NPCCharacterClass.NPCType
+	var npc: NPCCharacterClass = spawn_npc(t_enum, world_pos, p_weapon_id, "", p_home_id, p_home_name, [], p_group_id * 31 + p_member_id)
+	if npc:
+		npc.group_id = p_group_id
+		npc.member_id = p_member_id
+		npc.eco_target_dir = p_eco_target_dir
+		npc.health = clampf(p_hp, 1.0, npc.max_health)
+	return npc
+
+func dehydrate_group(p_group_id: int) -> Vector3:
+	var sum_dir := Vector3.ZERO
+	var count: int = 0
+	for i in range(npcs.size() - 1, -1, -1):
+		var n: NPCCharacterClass = npcs[i]
+		if not is_instance_valid(n):
+			npcs.remove_at(i)
+			continue
+		if n.group_id != p_group_id:
+			continue
+		if n.is_alive():
+			sum_dir += n.global_position.normalized()
+			count += 1
+			if ecosystem_sim:
+				ecosystem_sim.sync_member_damage(p_group_id, n.member_id, n.health, true)
+		elif ecosystem_sim:
+			ecosystem_sim.sync_member_damage(p_group_id, n.member_id, 0.0, false)
+		npcs.remove_at(i)
+		_recycle_npc(n)
+	return (sum_dir / float(count)).normalized() if count > 0 else Vector3.ZERO
+
 func _on_npc_died(npc: Node3D) -> void:
 	if npc == null or not is_instance_valid(npc):
 		return
 	var npc_c := npc as NPCCharacterClass
+	if ecosystem_sim and npc_c.group_id > 0:
+		ecosystem_sim.sync_member_damage(npc_c.group_id, npc_c.member_id, 0.0, false)
+	elif ecosystem_sim and npc_c.home_id != "":
+		if npc_c.npc_type == NPCCharacterClass.NPCType.LOOTER and ecosystem_sim.looter_camps.has(npc_c.home_id):
+			var c_eco: Dictionary = ecosystem_sim.looter_camps[npc_c.home_id]
+			c_eco["members_alive"] = maxi(0, int(c_eco["members_alive"]) - 1)
+		elif ecosystem_sim.settlements.has(npc_c.home_id):
+			var s_eco: Dictionary = ecosystem_sim.settlements[npc_c.home_id]
+			if npc_c.npc_type == NPCCharacterClass.NPCType.HELPER:
+				s_eco["guards_alive"] = maxi(int(s_eco["min_guards"]), int(s_eco["guards_alive"]) - 1)
+			elif npc_c.npc_type == NPCCharacterClass.NPCType.NEUTRAL:
+				s_eco["citizens_alive"] = maxi(int(s_eco["min_citizens"]), int(s_eco["citizens_alive"]) - 1)
 	npc_defeated.emit(npc, npc_c.get_type_id())
-	if npc_c.npc_type == NPCCharacterClass.NPCType.LOOTER and npc_c.home_id != "":
+	if npc_c.npc_type == NPCCharacterClass.NPCType.LOOTER and npc_c.home_id != "" and npc_c.group_id <= 0:
 		var alive_in_camp: int = 0
 		for n in npcs:
 			if is_instance_valid(n) and n != npc_c and n.home_id == npc_c.home_id and n.is_alive():
@@ -782,3 +895,4 @@ func clear_all() -> void:
 	_populated_camps.clear()
 	_cleared_camp_respawn_timers.clear()
 	_dash_hit_cooldowns.clear()
+	_last_grass_pos.clear()
